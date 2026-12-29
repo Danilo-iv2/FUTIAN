@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const TARGET_WORD = "FUTIAN";
 const Z_CODE = "Z".charCodeAt(0);
@@ -14,6 +14,11 @@ const EASE_IN_STEPS = 0.35;
 const EASE_OUT_STEPS = 1.8;
 const INITIAL_DELAY_MS = 280;
 const REPLAY_DELAY_MS = 140;
+const POST_SETTLE_DELAY_MS = 1600;
+const WATERMARK_DELAY_MS = 450;
+
+const WATERMARK_ROWS = Array.from({ length: 11 }, (_, r) => r);
+const WATERMARK_COLS = Array.from({ length: 7 }, (_, c) => c);
 
 const REELS = TARGET_WORD.split("").map((char, index) => {
   const steps = Z_CODE - char.charCodeAt(0);
@@ -51,7 +56,27 @@ function computeReelProgress(localSteps: number, totalSteps: number): number {
 export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
   const rafRef = useRef<number | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const [isZoomedOut, setIsZoomedOut] = useState(false);
+  const [showWatermark, setShowWatermark] = useState(false);
+
+  const clearScheduled = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    for (const id of timersRef.current) {
+      clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(fn, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
 
   const applyPositions = useCallback((elapsedSteps: number) => {
     let allDone = true;
@@ -77,20 +102,14 @@ export default function FutianRoll() {
 
   const startAnimation = useCallback(
     (delayMs: number) => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      clearScheduled();
+      setIsZoomedOut(false);
+      setShowWatermark(false);
 
       // Reset all 6 reels to Z
       applyPositions(0);
 
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
+      schedule(() => {
         const startTime = performance.now();
 
         const tick = (now: number) => {
@@ -102,23 +121,28 @@ export default function FutianRoll() {
             rafRef.current = requestAnimationFrame(tick);
           } else {
             rafRef.current = null;
+
+            // After FUTIAN settles, pause briefly, then zoom out and fade in watermark
+            schedule(() => {
+              setIsZoomedOut(true);
+
+              schedule(() => {
+                setShowWatermark(true);
+              }, WATERMARK_DELAY_MS);
+            }, POST_SETTLE_DELAY_MS);
           }
         };
 
         rafRef.current = requestAnimationFrame(tick);
       }, delayMs);
     },
-    [applyPositions]
+    [applyPositions, clearScheduled, schedule]
   );
 
   useEffect(() => {
     startAnimation(INITIAL_DELAY_MS);
-
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-    };
-  }, [startAnimation]);
+    return clearScheduled;
+  }, [startAnimation, clearScheduled]);
 
   const handleReplay = () => {
     startAnimation(REPLAY_DELAY_MS);
@@ -136,14 +160,57 @@ export default function FutianRoll() {
       role="button"
       tabIndex={0}
       aria-label="FUTIAN — tap anywhere to replay animation"
-      className="flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground outline-none touch-manipulation"
+      className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground outline-none touch-manipulation"
     >
+      {/* 45-degree slanted faint watermark behind FUTIAN */}
       <div
         aria-hidden="true"
-        className="flex items-center justify-center font-sans font-medium tracking-normal"
+        className="watermark-mask pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
+      >
+        <div
+          className={`flex -rotate-45 flex-col gap-10 transition-opacity duration-[1400ms] ease-out sm:gap-14 ${
+            showWatermark ? "opacity-[0.06] watermark-visible" : "opacity-0"
+          }`}
+          style={{
+            willChange: "opacity",
+          }}
+        >
+          {WATERMARK_ROWS.map((row) => (
+            <div
+              key={row}
+              className="flex shrink-0 items-center justify-center gap-12 whitespace-nowrap sm:gap-20"
+              style={{
+                transform: row % 2 === 1 ? "translateX(3.5rem)" : undefined,
+              }}
+            >
+              {WATERMARK_COLS.map((col) => (
+                <span
+                  key={col}
+                  className="font-sans font-semibold tracking-[0.28em] text-foreground"
+                  style={{
+                    fontSize: "clamp(1.25rem, 4.5vw, 2.75rem)",
+                  }}
+                >
+                  {TARGET_WORD}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Foreground FUTIAN rolling text */}
+      <div
+        aria-hidden="true"
+        className="relative z-10 flex items-center justify-center font-sans font-medium tracking-normal"
         style={{
           fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
           lineHeight: 1,
+          transform: isZoomedOut ? "scale(0.68)" : "scale(1)",
+          transition: isZoomedOut
+            ? "transform 950ms cubic-bezier(0.22, 1, 0.36, 1)"
+            : "none",
+          willChange: "transform",
         }}
       >
         {REELS.map((reel, i) => {

@@ -87,6 +87,35 @@ body {
   );
 }
 
+.watermark-mask {
+  mask-image: radial-gradient(
+    ellipse 78% 72% at 50% 50%,
+    rgba(0, 0, 0, 1) 25%,
+    rgba(0, 0, 0, 0.45) 62%,
+    transparent 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 78% 72% at 50% 50%,
+    rgba(0, 0, 0, 1) 25%,
+    rgba(0, 0, 0, 0.45) 62%,
+    transparent 100%
+  );
+}
+
+@keyframes watermark-breathe {
+  0%,
+  100% {
+    opacity: 0.045;
+  }
+  50% {
+    opacity: 0.085;
+  }
+}
+
+.watermark-visible {
+  animation: watermark-breathe 6s ease-in-out 1.1s infinite;
+}
+
 /* Apple Liquid Glass base layers (auto light/dark) */
 .liquid-glass {
   position: relative;
