@@ -29,10 +29,14 @@ const REELS = TARGET_WORD.split("").map((char, index) => {
 });
 
 const TOTAL_ANIM_STEPS = Math.max(...REELS.map((r) => r.endStep));
-// Begin zooming out & revealing watermark while the last letter is still rolling in,
-// so zoom-out, watermark depth reveal, and the final letter landing finish together seamlessly.
-const ZOOM_OVERLAP_STEPS = 7.8; // ~0.71s overlapping the last letter's roll & glide
-const ZOOM_START_STEPS = Math.max(0, TOTAL_ANIM_STEPS - ZOOM_OVERLAP_STEPS);
+// Find the second-to-last distinct finish time (F & I at ~23.95 steps) and begin
+// zooming out just before they land (~2.4 steps prior), gliding smoothly all the
+// way until the last letter (A) settles.
+const SECOND_TO_LAST_END_STEP = Math.max(
+  ...REELS.filter((r) => r.endStep < TOTAL_ANIM_STEPS - 0.01).map((r) => r.endStep)
+);
+const ZOOM_START_STEPS = Math.max(0, SECOND_TO_LAST_END_STEP - 2.4);
+const ZOOM_OVERLAP_STEPS = Math.max(1, TOTAL_ANIM_STEPS - ZOOM_START_STEPS);
 
 function computeReelProgress(localSteps: number, totalSteps: number): number {
   if (localSteps <= 0) return 0;
