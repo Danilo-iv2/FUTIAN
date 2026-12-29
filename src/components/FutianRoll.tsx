@@ -17,8 +17,8 @@ const REPLAY_DELAY_MS = 140;
 const POST_SETTLE_DELAY_MS = 1600;
 const WATERMARK_DELAY_MS = 450;
 
-const WATERMARK_ROWS = Array.from({ length: 11 }, (_, r) => r);
-const WATERMARK_COLS = Array.from({ length: 7 }, (_, c) => c);
+const WATERMARK_ROWS = Array.from({ length: 24 }, (_, r) => r);
+const WATERMARK_COLS = Array.from({ length: 14 }, (_, c) => c);
 
 const REELS = TARGET_WORD.split("").map((char, index) => {
   const steps = Z_CODE - char.charCodeAt(0);
@@ -168,8 +168,8 @@ export default function FutianRoll() {
         className="watermark-mask pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
       >
         <div
-          className={`flex -rotate-45 flex-col gap-10 transition-opacity duration-[1400ms] ease-out sm:gap-14 ${
-            showWatermark ? "opacity-[0.06] watermark-visible" : "opacity-0"
+          className={`flex -rotate-45 flex-col gap-5 transition-opacity duration-[1400ms] ease-out sm:gap-7 ${
+            showWatermark ? "opacity-[0.075] watermark-visible" : "opacity-0"
           }`}
           style={{
             willChange: "opacity",
@@ -178,17 +178,17 @@ export default function FutianRoll() {
           {WATERMARK_ROWS.map((row) => (
             <div
               key={row}
-              className="flex shrink-0 items-center justify-center gap-12 whitespace-nowrap sm:gap-20"
+              className="flex shrink-0 items-center justify-center gap-7 whitespace-nowrap sm:gap-10"
               style={{
-                transform: row % 2 === 1 ? "translateX(3.5rem)" : undefined,
+                transform: row % 2 === 1 ? "translateX(2.5rem)" : undefined,
               }}
             >
               {WATERMARK_COLS.map((col) => (
                 <span
                   key={col}
-                  className="font-sans font-semibold tracking-[0.28em] text-foreground"
+                  className="font-sans font-semibold tracking-[0.22em] text-foreground"
                   style={{
-                    fontSize: "clamp(1.25rem, 4.5vw, 2.75rem)",
+                    fontSize: "clamp(1rem, 3.6vw, 2rem)",
                   }}
                 >
                   {TARGET_WORD}
@@ -202,7 +202,7 @@ export default function FutianRoll() {
       {/* Foreground FUTIAN rolling text */}
       <div
         aria-hidden="true"
-        className="relative z-10 flex items-center justify-center font-sans font-medium tracking-normal"
+        className="relative z-10 flex items-center justify-center font-sans font-bold tracking-normal"
         style={{
           fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
           lineHeight: 1,

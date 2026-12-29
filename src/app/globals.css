@@ -89,15 +89,15 @@ body {
 
 .watermark-mask {
   mask-image: radial-gradient(
-    ellipse 78% 72% at 50% 50%,
-    rgba(0, 0, 0, 1) 25%,
-    rgba(0, 0, 0, 0.45) 62%,
+    ellipse 86% 82% at 50% 50%,
+    rgba(0, 0, 0, 1) 35%,
+    rgba(0, 0, 0, 0.5) 70%,
     transparent 100%
   );
   -webkit-mask-image: radial-gradient(
-    ellipse 78% 72% at 50% 50%,
-    rgba(0, 0, 0, 1) 25%,
-    rgba(0, 0, 0, 0.45) 62%,
+    ellipse 86% 82% at 50% 50%,
+    rgba(0, 0, 0, 1) 35%,
+    rgba(0, 0, 0, 0.5) 70%,
     transparent 100%
   );
 }
@@ -105,10 +105,10 @@ body {
 @keyframes watermark-breathe {
   0%,
   100% {
-    opacity: 0.045;
+    opacity: 0.055;
   }
   50% {
-    opacity: 0.085;
+    opacity: 0.095;
   }
 }
 
