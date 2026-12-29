@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const TARGET_WORD = "FUTIAN";
 const Z_CODE = "Z".charCodeAt(0);
@@ -14,7 +14,6 @@ const EASE_IN_STEPS = 0.35;
 const EASE_OUT_STEPS = 1.8;
 const INITIAL_DELAY_MS = 280;
 const REPLAY_DELAY_MS = 140;
-const ZOOM_TRANSITION = "600ms cubic-bezier(0.16, 1, 0.3, 1)";
 
 const WATERMARK_ROWS = Array.from({ length: 34 }, (_, r) => r);
 const WATERMARK_COLS = Array.from({ length: 18 }, (_, c) => c);
@@ -24,8 +23,16 @@ const REELS = TARGET_WORD.split("").map((char, index) => {
   const letters = Array.from({ length: steps + 1 }, (_, i) =>
     String.fromCharCode(char.charCodeAt(0) + i)
   );
-  return { char, index, steps, letters };
+  const d = Math.min(EASE_OUT_STEPS, steps - EASE_IN_STEPS);
+  const endStep = index + (steps - d + EASE_IN_STEPS) + 3 * d;
+  return { char, index, steps, letters, endStep };
 });
+
+const TOTAL_ANIM_STEPS = Math.max(...REELS.map((r) => r.endStep));
+// Begin zooming out & revealing watermark while the last letter is still rolling in,
+// so zoom-out, watermark depth reveal, and the final letter landing finish together seamlessly.
+const ZOOM_OVERLAP_STEPS = 7.8; // ~0.71s overlapping the last letter's roll & glide
+const ZOOM_START_STEPS = Math.max(0, TOTAL_ANIM_STEPS - ZOOM_OVERLAP_STEPS);
 
 function computeReelProgress(localSteps: number, totalSteps: number): number {
   if (localSteps <= 0) return 0;
@@ -52,31 +59,29 @@ function computeReelProgress(localSteps: number, totalSteps: number): number {
   return pCruiseEnd + d * (1 - Math.pow(1 - u, 3));
 }
 
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const wordRef = useRef<HTMLDivElement | null>(null);
+  const watermarkRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const [isZoomedOut, setIsZoomedOut] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearScheduled = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    for (const id of timersRef.current) {
-      clearTimeout(id);
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
-    timersRef.current = [];
   }, []);
 
-  const schedule = useCallback((fn: () => void, ms: number) => {
-    const id = setTimeout(fn, ms);
-    timersRef.current.push(id);
-    return id;
-  }, []);
-
-  const applyPositions = useCallback((elapsedSteps: number) => {
+  const applyFrame = useCallback((elapsedSteps: number) => {
     let allDone = true;
 
     for (let i = 0; i < REELS.length; i++) {
@@ -95,38 +100,57 @@ export default function FutianRoll() {
       el.style.transform = `translate3d(0, ${yEm}em, 0)`;
     }
 
-    return allDone;
+    // Frame-locked zoom-out and watermark reveal synced with the final letter's glide
+    const rawZoom = Math.min(
+      1,
+      Math.max(0, (elapsedSteps - ZOOM_START_STEPS) / ZOOM_OVERLAP_STEPS)
+    );
+    const easedZoom = easeInOutCubic(rawZoom);
+
+    if (wordRef.current) {
+      const wordScale = 1 - 0.32 * easedZoom; // 1 -> 0.68
+      wordRef.current.style.transform = `scale(${wordScale.toFixed(5)})`;
+    }
+
+    if (watermarkRef.current) {
+      const wmScale = 1.22 - 0.22 * easedZoom; // 1.22 -> 1.0
+      const wmBlur = 6 * (1 - easedZoom); // 6px -> 0px
+      watermarkRef.current.style.opacity = easedZoom.toFixed(4);
+      watermarkRef.current.style.transform = `rotate(-45deg) scale(${wmScale.toFixed(5)})`;
+      watermarkRef.current.style.filter =
+        wmBlur > 0.05 ? `blur(${wmBlur.toFixed(2)}px)` : "none";
+    }
+
+    return allDone && rawZoom >= 1;
   }, []);
 
   const startAnimation = useCallback(
     (delayMs: number) => {
       clearScheduled();
-      setIsZoomedOut(false);
 
-      // Reset all 6 reels to Z
-      applyPositions(0);
+      // Reset reels to Z, word to scale(1), watermark to hidden
+      applyFrame(0);
 
-      schedule(() => {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         const startTime = performance.now();
 
         const tick = (now: number) => {
           const elapsedSec = (now - startTime) / 1000;
           const elapsedSteps = elapsedSec * STEPS_PER_SECOND;
-          const done = applyPositions(elapsedSteps);
+          const done = applyFrame(elapsedSteps);
 
           if (!done) {
             rafRef.current = requestAnimationFrame(tick);
           } else {
             rafRef.current = null;
-            // Immediately zoom out and reveal watermark the moment the last letter lands
-            setIsZoomedOut(true);
           }
         };
 
         rafRef.current = requestAnimationFrame(tick);
       }, delayMs);
     },
-    [applyPositions, clearScheduled, schedule]
+    [applyFrame, clearScheduled]
   );
 
   useEffect(() => {
@@ -152,21 +176,17 @@ export default function FutianRoll() {
       aria-label="FUTIAN — tap anywhere to replay animation"
       className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground outline-none touch-manipulation"
     >
-      {/* 45-degree slanted dense watermark synced with camera pull-back */}
+      {/* 45-degree slanted dense watermark frame-locked to the zoom-out */}
       <div
         aria-hidden="true"
         className="watermark-mask pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
       >
         <div
+          ref={watermarkRef}
           style={{
-            opacity: isZoomedOut ? 1 : 0,
-            transform: isZoomedOut
-              ? "rotate(-45deg) scale(1)"
-              : "rotate(-45deg) scale(1.22)",
-            filter: isZoomedOut ? "blur(0px)" : "blur(6px)",
-            transition: isZoomedOut
-              ? `opacity ${ZOOM_TRANSITION}, transform ${ZOOM_TRANSITION}, filter ${ZOOM_TRANSITION}`
-              : "none",
+            opacity: 0,
+            transform: "rotate(-45deg) scale(1.22)",
+            filter: "blur(6px)",
             willChange: "transform, opacity, filter",
           }}
         >
@@ -198,14 +218,14 @@ export default function FutianRoll() {
 
       {/* Foreground thick bold FUTIAN rolling text */}
       <div
+        ref={wordRef}
         aria-hidden="true"
         className="relative z-10 flex items-center justify-center font-sans font-black tracking-tight"
         style={{
           fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
           fontWeight: 900,
           lineHeight: 1,
-          transform: isZoomedOut ? "scale(0.68)" : "scale(1)",
-          transition: isZoomedOut ? `transform ${ZOOM_TRANSITION}` : "none",
+          transform: "scale(1)",
           willChange: "transform",
         }}
       >
