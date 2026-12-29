@@ -160,23 +160,10 @@ export default function FutianRoll() {
     return clearScheduled;
   }, [startAnimation, clearScheduled]);
 
-  const handleReplay = () => {
-    startAnimation();
-  };
-
   return (
     <main
-      onClick={handleReplay}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          handleReplay();
-        }
-      }}
-      role="button"
-      tabIndex={0}
-      aria-label="FUTIAN — tap anywhere to replay animation"
-      className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground outline-none touch-manipulation"
+      aria-label="FUTIAN"
+      className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground"
     >
       {/* 45-degree slanted dense watermark frame-locked to the zoom-out */}
       <div
