@@ -181,30 +181,41 @@ export default function FutianRoll() {
             <defs>
               <pattern
                 id="futian-watermark-pattern"
-                width="164"
-                height="62"
+                width="104"
+                height="54"
                 patternUnits="userSpaceOnUse"
                 patternTransform="rotate(-45)"
               >
                 <text
                   x="0"
-                  y="24"
+                  y="20"
                   fill="currentColor"
                   fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
                   fontWeight="700"
                   fontSize="18"
-                  letterSpacing="0.2em"
+                  letterSpacing="0.16em"
                 >
                   FUTIAN
                 </text>
                 <text
-                  x="82"
-                  y="55"
+                  x="-52"
+                  y="47"
                   fill="currentColor"
                   fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
                   fontWeight="700"
                   fontSize="18"
-                  letterSpacing="0.2em"
+                  letterSpacing="0.16em"
+                >
+                  FUTIAN
+                </text>
+                <text
+                  x="52"
+                  y="47"
+                  fill="currentColor"
+                  fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
+                  fontWeight="700"
+                  fontSize="18"
+                  letterSpacing="0.16em"
                 >
                   FUTIAN
                 </text>
