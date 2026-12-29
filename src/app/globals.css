@@ -61,6 +61,31 @@ body {
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
+.reel-mask {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 4%,
+    rgba(0, 0, 0, 0.25) 18%,
+    #000 32%,
+    #000 68%,
+    rgba(0, 0, 0, 0.25) 82%,
+    transparent 96%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 4%,
+    rgba(0, 0, 0, 0.25) 18%,
+    #000 32%,
+    #000 68%,
+    rgba(0, 0, 0, 0.25) 82%,
+    transparent 96%,
+    transparent 100%
+  );
+}
+
 /* Apple Liquid Glass base layers (auto light/dark) */
 .liquid-glass {
   position: relative;
