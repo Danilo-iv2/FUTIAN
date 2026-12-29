@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 
 const TARGET_WORD = "FUTIAN";
+const A_CODE = "A".charCodeAt(0);
 const Z_CODE = "Z".charCodeAt(0);
 
 const SLOT_HEIGHT_EM = 1.45;
@@ -10,56 +11,48 @@ const VIEWPORT_HEIGHT_EM = 2.2;
 const CENTER_OFFSET_EM = (VIEWPORT_HEIGHT_EM - SLOT_HEIGHT_EM) / 2;
 
 const STEPS_PER_SECOND = 11;
-const EASE_IN_STEPS = 0.35;
 const EASE_OUT_STEPS = 1.8;
-const INITIAL_DELAY_MS = 280;
-const REPLAY_DELAY_MS = 140;
+
+// Pre-spin lead-in so all 6 reels are already rolling at full speed on frame 0
+const EXTRA_LEAD_STEPS = 5;
+const START_OFFSET_STEPS = 5.5;
+const FADE_IN_STEPS = 2.0; // ~180ms smooth materialize while already spinning
 
 const WATERMARK_ROWS = Array.from({ length: 34 }, (_, r) => r);
 const WATERMARK_COLS = Array.from({ length: 18 }, (_, c) => c);
 
 const REELS = TARGET_WORD.split("").map((char, index) => {
-  const steps = Z_CODE - char.charCodeAt(0);
+  const targetAlpha = char.charCodeAt(0) - A_CODE;
+  const steps = Z_CODE - char.charCodeAt(0) + EXTRA_LEAD_STEPS;
   const letters = Array.from({ length: steps + 1 }, (_, i) =>
-    String.fromCharCode(char.charCodeAt(0) + i)
+    String.fromCharCode(A_CODE + ((targetAlpha + i) % 26))
   );
-  const d = Math.min(EASE_OUT_STEPS, steps - EASE_IN_STEPS);
-  const endStep = index + (steps - d + EASE_IN_STEPS) + 3 * d;
+  const d = Math.min(EASE_OUT_STEPS, steps);
+  const endStep = index + steps + 2 * d;
   return { char, index, steps, letters, endStep };
 });
 
 const TOTAL_ANIM_STEPS = Math.max(...REELS.map((r) => r.endStep));
-// Find the second-to-last distinct finish time (F & I at ~23.95 steps) and begin
-// zooming out just before they land (~2.4 steps prior), gliding smoothly all the
-// way until the last letter (A) settles.
+// Begin zooming out just before the second-to-last letters (F & I) settle,
+// gliding continuously until the last letter (A) lands.
 const SECOND_TO_LAST_END_STEP = Math.max(
   ...REELS.filter((r) => r.endStep < TOTAL_ANIM_STEPS - 0.01).map((r) => r.endStep)
 );
-const ZOOM_START_STEPS = Math.max(0, SECOND_TO_LAST_END_STEP - 2.4);
+const ZOOM_START_STEPS = Math.max(START_OFFSET_STEPS, SECOND_TO_LAST_END_STEP - 2.4);
 const ZOOM_OVERLAP_STEPS = Math.max(1, TOTAL_ANIM_STEPS - ZOOM_START_STEPS);
 
 function computeReelProgress(localSteps: number, totalSteps: number): number {
   if (localSteps <= 0) return 0;
 
-  const a = EASE_IN_STEPS;
-  const d = Math.min(EASE_OUT_STEPS, totalSteps - a);
-  const sAccelEnd = 2 * a;
+  const d = Math.min(EASE_OUT_STEPS, totalSteps);
   const pCruiseEnd = totalSteps - d;
-  const sCruiseEnd = totalSteps - d + a;
   const decelDuration = 3 * d;
-  const sTotal = sCruiseEnd + decelDuration;
+  const sTotal = pCruiseEnd + decelDuration;
 
   if (localSteps >= sTotal) return totalSteps;
+  if (localSteps <= pCruiseEnd) return localSteps;
 
-  if (localSteps <= sAccelEnd) {
-    return (localSteps * localSteps) / (4 * a);
-  }
-
-  if (localSteps <= sCruiseEnd) {
-    return localSteps - a;
-  }
-
-  const u = (localSteps - sCruiseEnd) / decelDuration;
+  const u = (localSteps - pCruiseEnd) / decelDuration;
   return pCruiseEnd + d * (1 - Math.pow(1 - u, 3));
 }
 
@@ -73,16 +66,11 @@ export default function FutianRoll() {
   const wordRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearScheduled = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
-    }
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
     }
   }, []);
 
@@ -105,7 +93,13 @@ export default function FutianRoll() {
       el.style.transform = `translate3d(0, ${yEm}em, 0)`;
     }
 
-    // Frame-locked zoom-out and watermark reveal synced with the final letter's glide
+    // Quick soft fade-in while already spinning
+    const fadeT = Math.min(
+      1,
+      Math.max(0, (elapsedSteps - START_OFFSET_STEPS) / FADE_IN_STEPS)
+    );
+
+    // Frame-locked zoom-out, spacing tightening, and watermark reveal
     const rawZoom = Math.min(
       1,
       Math.max(0, (elapsedSteps - ZOOM_START_STEPS) / ZOOM_OVERLAP_STEPS)
@@ -115,6 +109,7 @@ export default function FutianRoll() {
     if (wordRef.current) {
       const wordScale = 1 - 0.32 * easedZoom; // 1 -> 0.68
       const letterGapEm = -0.16 * easedZoom; // tighten character spacing as it zooms out
+      wordRef.current.style.opacity = fadeT.toFixed(4);
       wordRef.current.style.transform = `scale(${wordScale.toFixed(5)})`;
       wordRef.current.style.gap = `${letterGapEm.toFixed(4)}em`;
     }
@@ -138,42 +133,35 @@ export default function FutianRoll() {
     return allDone && rawZoom >= 1;
   }, []);
 
-  const startAnimation = useCallback(
-    (delayMs: number) => {
-      clearScheduled();
+  const startAnimation = useCallback(() => {
+    clearScheduled();
 
-      // Reset reels to Z, word to scale(1), watermark to hidden
-      applyFrame(0);
+    // Start immediately already mid-spin
+    applyFrame(START_OFFSET_STEPS);
+    const startTime = performance.now();
 
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        const startTime = performance.now();
+    const tick = (now: number) => {
+      const elapsedSec = (now - startTime) / 1000;
+      const elapsedSteps = START_OFFSET_STEPS + elapsedSec * STEPS_PER_SECOND;
+      const done = applyFrame(elapsedSteps);
 
-        const tick = (now: number) => {
-          const elapsedSec = (now - startTime) / 1000;
-          const elapsedSteps = elapsedSec * STEPS_PER_SECOND;
-          const done = applyFrame(elapsedSteps);
-
-          if (!done) {
-            rafRef.current = requestAnimationFrame(tick);
-          } else {
-            rafRef.current = null;
-          }
-        };
-
+      if (!done) {
         rafRef.current = requestAnimationFrame(tick);
-      }, delayMs);
-    },
-    [applyFrame, clearScheduled]
-  );
+      } else {
+        rafRef.current = null;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  }, [applyFrame, clearScheduled]);
 
   useEffect(() => {
-    startAnimation(INITIAL_DELAY_MS);
+    startAnimation();
     return clearScheduled;
   }, [startAnimation, clearScheduled]);
 
   const handleReplay = () => {
-    startAnimation(REPLAY_DELAY_MS);
+    startAnimation();
   };
 
   return (
@@ -239,12 +227,14 @@ export default function FutianRoll() {
           fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
           fontWeight: 900,
           lineHeight: 1,
+          opacity: 0,
           transform: "scale(1)",
-          willChange: "transform",
+          willChange: "transform, opacity",
         }}
       >
         {REELS.map((reel, i) => {
-          const initialY = CENTER_OFFSET_EM - reel.steps * SLOT_HEIGHT_EM;
+          const startProgress = computeReelProgress(START_OFFSET_STEPS - i, reel.steps);
+          const initialY = CENTER_OFFSET_EM - (reel.steps - startProgress) * SLOT_HEIGHT_EM;
           return (
             <div
               key={reel.index}
@@ -266,9 +256,9 @@ export default function FutianRoll() {
                   transform: `translate3d(0, ${initialY}em, 0)`,
                 }}
               >
-                {reel.letters.map((letter) => (
+                {reel.letters.map((letter, idx) => (
                   <span
-                    key={letter}
+                    key={idx}
                     className="flex w-full items-center justify-center"
                     style={{
                       height: `${SLOT_HEIGHT_EM}em`,
