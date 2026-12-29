@@ -32,7 +32,6 @@ export default function Home() {
     }
     setRolling(false);
     setCycle((c) => c + 1);
-    // Wait two animation frames so the browser paints the reset ZZZZZZ position first
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = requestAnimationFrame(() => {
         setRolling(true);
@@ -49,9 +48,6 @@ export default function Home() {
       }
     };
   }, [startRoll]);
-
-  const maskGradient =
-    "linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)";
 
   return (
     <main
@@ -77,18 +73,16 @@ export default function Home() {
               style={{
                 height: `${SLOT_HEIGHT_EM * 1.4}em`,
                 width: "0.92em",
-                maskImage: maskGradient,
-                WebkitMaskImage: maskGradient,
               }}
             >
               <div
-                className="flex flex-col items-center will-change-transform"
+                className="flex flex-col items-center"
                 style={{
                   paddingTop: `${SLOT_HEIGHT_EM * 0.2}em`,
                   paddingBottom: `${SLOT_HEIGHT_EM * 0.2}em`,
                   transform: rolling
-                    ? "translate3d(0, 0, 0)"
-                    : `translate3d(0, ${startOffsetEm}em, 0)`,
+                    ? "translateY(0)"
+                    : `translateY(${startOffsetEm}em)`,
                   transition: rolling
                     ? `transform ${durationMs}ms linear ${delayMs}ms`
                     : "none",
@@ -97,7 +91,7 @@ export default function Home() {
                 {strip.map((letter) => (
                   <span
                     key={letter}
-                    className="flex shrink-0 items-center justify-center"
+                    className="flex shrink-0 items-center justify-center text-foreground"
                     style={{
                       height: `${SLOT_HEIGHT_EM}em`,
                       lineHeight: 1,
@@ -107,6 +101,24 @@ export default function Home() {
                   </span>
                 ))}
               </div>
+
+              {/* Soft top & bottom fade edges (Safari/mobile safe) */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0"
+                style={{
+                  height: "28%",
+                  background:
+                    "linear-gradient(to bottom, var(--background), transparent)",
+                }}
+              />
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0"
+                style={{
+                  height: "28%",
+                  background:
+                    "linear-gradient(to top, var(--background), transparent)",
+                }}
+              />
             </div>
           );
         })}
