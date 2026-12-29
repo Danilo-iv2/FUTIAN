@@ -89,17 +89,36 @@ body {
 
 .watermark-mask {
   mask-image: radial-gradient(
-    ellipse 90% 88% at 50% 50%,
-    rgba(0, 0, 0, 1) 40%,
-    rgba(0, 0, 0, 0.55) 75%,
-    transparent 100%
+    ellipse 95% 92% at 50% 50%,
+    rgba(0, 0, 0, 1) 42%,
+    rgba(0, 0, 0, 0.7) 78%,
+    rgba(0, 0, 0, 0.35) 100%
   );
   -webkit-mask-image: radial-gradient(
-    ellipse 90% 88% at 50% 50%,
-    rgba(0, 0, 0, 1) 40%,
-    rgba(0, 0, 0, 0.55) 75%,
-    transparent 100%
+    ellipse 95% 92% at 50% 50%,
+    rgba(0, 0, 0, 1) 42%,
+    rgba(0, 0, 0, 0.7) 78%,
+    rgba(0, 0, 0, 0.35) 100%
   );
+}
+
+/* Apple Liquid Glass circular orb with real backdrop refraction */
+.liquid-glass-orb {
+  position: relative;
+  background:
+    radial-gradient(120% 90% at 28% 12%, var(--glass-sheen) 0%, var(--glass-sheen-mid) 46%, transparent 78%),
+    radial-gradient(90% 80% at 75% 88%, var(--glass-sheen-mid) 0%, transparent 65%),
+    var(--glass-bg-subtle);
+  -webkit-backdrop-filter: blur(5px) saturate(180%);
+  backdrop-filter: blur(5px) saturate(180%);
+  backdrop-filter: url(#liquid-glass-refract) blur(1.5px) saturate(190%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1.5px 1px var(--glass-highlight),
+    inset 0 -1.5px 2px var(--glass-edge-shadow),
+    inset 1px 0 1px var(--glass-sheen-mid),
+    0 8px 24px var(--glass-shadow),
+    0 2px 6px var(--glass-edge-shadow);
 }
 
 @keyframes watermark-breathe {
