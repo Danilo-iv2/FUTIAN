@@ -14,11 +14,11 @@ const EASE_IN_STEPS = 0.35;
 const EASE_OUT_STEPS = 1.8;
 const INITIAL_DELAY_MS = 280;
 const REPLAY_DELAY_MS = 140;
-const POST_SETTLE_DELAY_MS = 1600;
-const WATERMARK_DELAY_MS = 450;
+const POST_SETTLE_DELAY_MS = 650;
+const ZOOM_TRANSITION = "600ms cubic-bezier(0.16, 1, 0.3, 1)";
 
-const WATERMARK_ROWS = Array.from({ length: 24 }, (_, r) => r);
-const WATERMARK_COLS = Array.from({ length: 14 }, (_, c) => c);
+const WATERMARK_ROWS = Array.from({ length: 34 }, (_, r) => r);
+const WATERMARK_COLS = Array.from({ length: 18 }, (_, c) => c);
 
 const REELS = TARGET_WORD.split("").map((char, index) => {
   const steps = Z_CODE - char.charCodeAt(0);
@@ -59,7 +59,6 @@ export default function FutianRoll() {
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const [isZoomedOut, setIsZoomedOut] = useState(false);
-  const [showWatermark, setShowWatermark] = useState(false);
 
   const clearScheduled = useCallback(() => {
     if (rafRef.current !== null) {
@@ -104,7 +103,6 @@ export default function FutianRoll() {
     (delayMs: number) => {
       clearScheduled();
       setIsZoomedOut(false);
-      setShowWatermark(false);
 
       // Reset all 6 reels to Z
       applyPositions(0);
@@ -122,13 +120,9 @@ export default function FutianRoll() {
           } else {
             rafRef.current = null;
 
-            // After FUTIAN settles, pause briefly, then zoom out and fade in watermark
+            // Brief beat on settled FUTIAN, then synced zoom-out + watermark depth reveal
             schedule(() => {
               setIsZoomedOut(true);
-
-              schedule(() => {
-                setShowWatermark(true);
-              }, WATERMARK_DELAY_MS);
             }, POST_SETTLE_DELAY_MS);
           }
         };
@@ -162,54 +156,60 @@ export default function FutianRoll() {
       aria-label="FUTIAN — tap anywhere to replay animation"
       className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground outline-none touch-manipulation"
     >
-      {/* 45-degree slanted faint watermark behind FUTIAN */}
+      {/* 45-degree slanted dense watermark synced with camera pull-back */}
       <div
         aria-hidden="true"
         className="watermark-mask pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
       >
         <div
-          className={`flex -rotate-45 flex-col gap-5 transition-opacity duration-[1400ms] ease-out sm:gap-7 ${
-            showWatermark ? "opacity-[0.075] watermark-visible" : "opacity-0"
-          }`}
           style={{
-            willChange: "opacity",
+            opacity: isZoomedOut ? 1 : 0,
+            transform: isZoomedOut
+              ? "rotate(-45deg) scale(1)"
+              : "rotate(-45deg) scale(1.22)",
+            filter: isZoomedOut ? "blur(0px)" : "blur(6px)",
+            transition: isZoomedOut
+              ? `opacity ${ZOOM_TRANSITION}, transform ${ZOOM_TRANSITION}, filter ${ZOOM_TRANSITION}`
+              : "none",
+            willChange: "transform, opacity, filter",
           }}
         >
-          {WATERMARK_ROWS.map((row) => (
-            <div
-              key={row}
-              className="flex shrink-0 items-center justify-center gap-7 whitespace-nowrap sm:gap-10"
-              style={{
-                transform: row % 2 === 1 ? "translateX(2.5rem)" : undefined,
-              }}
-            >
-              {WATERMARK_COLS.map((col) => (
-                <span
-                  key={col}
-                  className="font-sans font-semibold tracking-[0.22em] text-foreground"
-                  style={{
-                    fontSize: "clamp(1rem, 3.6vw, 2rem)",
-                  }}
-                >
-                  {TARGET_WORD}
-                </span>
-              ))}
-            </div>
-          ))}
+          <div className="watermark-breathe flex flex-col gap-3 sm:gap-4">
+            {WATERMARK_ROWS.map((row) => (
+              <div
+                key={row}
+                className="flex shrink-0 items-center justify-center gap-4 whitespace-nowrap sm:gap-6"
+                style={{
+                  transform: row % 2 === 1 ? "translateX(2.2rem)" : undefined,
+                }}
+              >
+                {WATERMARK_COLS.map((col) => (
+                  <span
+                    key={col}
+                    className="font-sans font-bold tracking-[0.2em] text-foreground"
+                    style={{
+                      fontSize: "clamp(0.85rem, 2.8vw, 1.45rem)",
+                    }}
+                  >
+                    {TARGET_WORD}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Foreground FUTIAN rolling text */}
+      {/* Foreground thick bold FUTIAN rolling text */}
       <div
         aria-hidden="true"
-        className="relative z-10 flex items-center justify-center font-sans font-bold tracking-normal"
+        className="relative z-10 flex items-center justify-center font-sans font-black tracking-tight"
         style={{
           fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
+          fontWeight: 900,
           lineHeight: 1,
           transform: isZoomedOut ? "scale(0.68)" : "scale(1)",
-          transition: isZoomedOut
-            ? "transform 950ms cubic-bezier(0.22, 1, 0.36, 1)"
-            : "none",
+          transition: isZoomedOut ? `transform ${ZOOM_TRANSITION}` : "none",
           willChange: "transform",
         }}
       >
@@ -220,7 +220,7 @@ export default function FutianRoll() {
               key={reel.index}
               className="reel-mask relative overflow-hidden"
               style={{
-                width: "1.05em",
+                width: "0.98em",
                 height: `${VIEWPORT_HEIGHT_EM}em`,
               }}
             >
