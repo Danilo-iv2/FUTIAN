@@ -10,6 +10,10 @@ const SLOT_HEIGHT_EM = 1.45;
 const VIEWPORT_HEIGHT_EM = 2.2;
 const CENTER_OFFSET_EM = (VIEWPORT_HEIGHT_EM - SLOT_HEIGHT_EM) / 2;
 
+// Pure-GPU horizontal kerning offsets (in em) applied via translate3d during zoom-out
+// (no layout reflow; optically tightens F U T I A N symmetrically around center)
+const SLOT_KERN_SHIFT_EM = [0.48, 0.34, 0.2, -0.06, -0.34, -0.48];
+
 const STEPS_PER_SECOND = 11;
 const EASE_OUT_STEPS = 1.8;
 
@@ -17,9 +21,6 @@ const EASE_OUT_STEPS = 1.8;
 const EXTRA_LEAD_STEPS = 5;
 const START_OFFSET_STEPS = 5.5;
 const FADE_IN_STEPS = 2.0; // ~180ms smooth materialize while already spinning
-
-const WATERMARK_ROWS = Array.from({ length: 34 }, (_, r) => r);
-const WATERMARK_COLS = Array.from({ length: 18 }, (_, c) => c);
 
 const REELS = TARGET_WORD.split("").map((char, index) => {
   const targetAlpha = char.charCodeAt(0) - A_CODE;
@@ -77,20 +78,33 @@ export default function FutianRoll() {
   const applyFrame = useCallback((elapsedSteps: number) => {
     let allDone = true;
 
+    // Frame-locked zoom-out, spacing tightening, and watermark reveal (GPU transform + opacity only)
+    const rawZoom = Math.min(
+      1,
+      Math.max(0, (elapsedSteps - ZOOM_START_STEPS) / ZOOM_OVERLAP_STEPS)
+    );
+    const easedZoom = easeInOutCubic(rawZoom);
+
     for (let i = 0; i < REELS.length; i++) {
       const reel = REELS[i];
-      const el = stripRefs.current[i];
-      if (!el) continue;
+      const stripEl = stripRefs.current[i];
+      if (stripEl) {
+        const localSteps = elapsedSteps - i;
+        const progress = computeReelProgress(localSteps, reel.steps);
+        if (progress < reel.steps) {
+          allDone = false;
+        }
 
-      const localSteps = elapsedSteps - i;
-      const progress = computeReelProgress(localSteps, reel.steps);
-      if (progress < reel.steps) {
-        allDone = false;
+        const currentIndex = reel.steps - progress;
+        const yEm = CENTER_OFFSET_EM - currentIndex * SLOT_HEIGHT_EM;
+        stripEl.style.transform = `translate3d(0, ${yEm}em, 0)`;
       }
 
-      const currentIndex = reel.steps - progress;
-      const yEm = CENTER_OFFSET_EM - currentIndex * SLOT_HEIGHT_EM;
-      el.style.transform = `translate3d(0, ${yEm}em, 0)`;
+      const slotEl = slotRefs.current[i];
+      if (slotEl) {
+        const xEm = SLOT_KERN_SHIFT_EM[i] * easedZoom;
+        slotEl.style.transform = `translate3d(${xEm.toFixed(4)}em, 0, 0)`;
+      }
     }
 
     // Quick soft fade-in while already spinning
@@ -99,35 +113,16 @@ export default function FutianRoll() {
       Math.max(0, (elapsedSteps - START_OFFSET_STEPS) / FADE_IN_STEPS)
     );
 
-    // Frame-locked zoom-out, spacing tightening, and watermark reveal
-    const rawZoom = Math.min(
-      1,
-      Math.max(0, (elapsedSteps - ZOOM_START_STEPS) / ZOOM_OVERLAP_STEPS)
-    );
-    const easedZoom = easeInOutCubic(rawZoom);
-
     if (wordRef.current) {
       const wordScale = 1 - 0.32 * easedZoom; // 1 -> 0.68
-      const letterGapEm = -0.16 * easedZoom; // tighten character spacing as it zooms out
       wordRef.current.style.opacity = fadeT.toFixed(4);
-      wordRef.current.style.transform = `scale(${wordScale.toFixed(5)})`;
-      wordRef.current.style.gap = `${letterGapEm.toFixed(4)}em`;
-    }
-
-    // Optically tighten the narrow "I" slot (index 3) as FUTIAN zooms out
-    const iSlot = slotRefs.current[3];
-    if (iSlot) {
-      const iWidthEm = 0.98 - 0.4 * easedZoom; // 0.98em -> 0.58em
-      iSlot.style.width = `${iWidthEm.toFixed(4)}em`;
+      wordRef.current.style.transform = `scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
     }
 
     if (watermarkRef.current) {
-      const wmScale = 1.22 - 0.22 * easedZoom; // 1.22 -> 1.0
-      const wmBlur = 6 * (1 - easedZoom); // 6px -> 0px
+      const wmScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
       watermarkRef.current.style.opacity = easedZoom.toFixed(4);
-      watermarkRef.current.style.transform = `rotate(-45deg) scale(${wmScale.toFixed(5)})`;
-      watermarkRef.current.style.filter =
-        wmBlur > 0.05 ? `blur(${wmBlur.toFixed(2)}px)` : "none";
+      watermarkRef.current.style.transform = `scale3d(${wmScale.toFixed(5)}, ${wmScale.toFixed(5)}, 1)`;
     }
 
     return allDone && rawZoom >= 1;
@@ -165,43 +160,58 @@ export default function FutianRoll() {
       aria-label="FUTIAN"
       className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground"
     >
-      {/* 45-degree slanted dense watermark frame-locked to the zoom-out */}
+      {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
       <div
         aria-hidden="true"
-        className="watermark-mask pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
+        className="watermark-mask pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
         <div
           ref={watermarkRef}
+          className="absolute inset-[-18%]"
           style={{
             opacity: 0,
-            transform: "rotate(-45deg) scale(1.22)",
-            filter: "blur(6px)",
-            willChange: "transform, opacity, filter",
+            transform: "scale3d(1.16, 1.16, 1)",
+            willChange: "transform, opacity",
           }}
         >
-          <div className="watermark-breathe flex flex-col gap-3 sm:gap-4">
-            {WATERMARK_ROWS.map((row) => (
-              <div
-                key={row}
-                className="flex shrink-0 items-center justify-center gap-4 whitespace-nowrap sm:gap-6"
-                style={{
-                  transform: row % 2 === 1 ? "translateX(2.2rem)" : undefined,
-                }}
+          <svg
+            className="watermark-breathe h-full w-full text-foreground"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <pattern
+                id="futian-watermark-pattern"
+                width="164"
+                height="62"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(-45)"
               >
-                {WATERMARK_COLS.map((col) => (
-                  <span
-                    key={col}
-                    className="font-sans font-bold tracking-[0.2em] text-foreground"
-                    style={{
-                      fontSize: "clamp(0.85rem, 2.8vw, 1.45rem)",
-                    }}
-                  >
-                    {TARGET_WORD}
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
+                <text
+                  x="0"
+                  y="24"
+                  fill="currentColor"
+                  fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
+                  fontWeight="700"
+                  fontSize="18"
+                  letterSpacing="0.2em"
+                >
+                  FUTIAN
+                </text>
+                <text
+                  x="82"
+                  y="55"
+                  fill="currentColor"
+                  fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
+                  fontWeight="700"
+                  fontSize="18"
+                  letterSpacing="0.2em"
+                >
+                  FUTIAN
+                </text>
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#futian-watermark-pattern)" />
+          </svg>
         </div>
       </div>
 
@@ -215,7 +225,7 @@ export default function FutianRoll() {
           fontWeight: 900,
           lineHeight: 1,
           opacity: 0,
-          transform: "scale(1)",
+          transform: "scale3d(1, 1, 1)",
           willChange: "transform, opacity",
         }}
       >
@@ -228,7 +238,7 @@ export default function FutianRoll() {
               ref={(el) => {
                 slotRefs.current[i] = el;
               }}
-              className="reel-mask relative overflow-hidden"
+              className="reel-mask relative overflow-hidden will-change-transform"
               style={{
                 width: "0.98em",
                 height: `${VIEWPORT_HEIGHT_EM}em`,
