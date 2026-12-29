@@ -66,6 +66,7 @@ export default function FutianRoll() {
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const wordRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
+  const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -120,27 +121,22 @@ export default function FutianRoll() {
       wordRef.current.style.transform = `scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
     }
 
+    const wmScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
+    const planeScale = `scale3d(${wmScale.toFixed(5)}, ${wmScale.toFixed(5)}, 1)`;
+    const planeOpacity = easedZoom.toFixed(4);
+
     if (watermarkRef.current) {
-      const wmScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
-      watermarkRef.current.style.opacity = easedZoom.toFixed(4);
-      watermarkRef.current.style.transform = `scale3d(${wmScale.toFixed(5)}, ${wmScale.toFixed(5)}, 1)`;
+      watermarkRef.current.style.opacity = planeOpacity;
+      watermarkRef.current.style.transform = planeScale;
+    }
+
+    if (uiLayerRef.current) {
+      uiLayerRef.current.style.opacity = planeOpacity;
+      uiLayerRef.current.style.transform = rawZoom >= 1 ? "" : planeScale;
     }
 
     if (menuButtonRef.current) {
-      if (rawZoom >= 1) {
-        menuButtonRef.current.style.opacity = "1";
-        menuButtonRef.current.style.transform = "";
-        menuButtonRef.current.style.pointerEvents = "auto";
-      } else {
-        // Camera pull-back entrance: zooms in from off-screen top-left (scale 1.65 -> 1.0)
-        const inv = 1 - easedZoom;
-        const offsetPx = -76 * inv;
-        const btnScale = 1 + 0.65 * inv;
-        const btnOpacity = Math.min(1, easedZoom * 2.4);
-        menuButtonRef.current.style.opacity = btnOpacity.toFixed(4);
-        menuButtonRef.current.style.transform = `translate3d(${offsetPx.toFixed(2)}px, ${offsetPx.toFixed(2)}px, 0) scale3d(${btnScale.toFixed(5)}, ${btnScale.toFixed(5)}, 1)`;
-        menuButtonRef.current.style.pointerEvents = "none";
-      }
+      menuButtonRef.current.style.pointerEvents = rawZoom >= 1 ? "auto" : "none";
     }
 
     return allDone && rawZoom >= 1;
@@ -212,50 +208,57 @@ export default function FutianRoll() {
         </defs>
       </svg>
 
-      {/* Top-left circular Apple Liquid Glass menu button */}
-      <button
-        ref={menuButtonRef}
-        type="button"
-        aria-label="Open menu"
-        className="liquid-glass-orb fixed left-4 top-4 z-20 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95 sm:left-6 sm:top-6"
+      {/* Full-screen UI plane locked to the exact same zoom-out & fade as the watermark */}
+      <div
+        ref={uiLayerRef}
+        className="pointer-events-none fixed inset-0 z-20"
         style={{
-          position: "fixed",
-          top: "max(1rem, env(safe-area-inset-top))",
-          left: "max(1rem, env(safe-area-inset-left))",
           opacity: 0,
-          transform: "translate3d(-76px, -76px, 0) scale3d(1.65, 1.65, 1)",
-          pointerEvents: "none",
+          transform: "scale3d(1.16, 1.16, 1)",
           willChange: "transform, opacity",
         }}
       >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
+        <button
+          ref={menuButtonRef}
+          type="button"
+          aria-label="Open menu"
+          className="liquid-glass-orb flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
+          style={{
+            position: "absolute",
+            top: "max(1rem, env(safe-area-inset-top))",
+            left: "max(1rem, env(safe-area-inset-left))",
+            pointerEvents: "none",
+          }}
         >
-          <line
-            x1="3.5"
-            y1="7.25"
-            x2="16.5"
-            y2="7.25"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-          <line
-            x1="3.5"
-            y1="12.75"
-            x2="11.25"
-            y2="12.75"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-        </svg>
-      </button>
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <line
+              x1="3.5"
+              y1="7.25"
+              x2="16.5"
+              y2="7.25"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            <line
+              x1="3.5"
+              y1="12.75"
+              x2="11.25"
+              y2="12.75"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </div>
       {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
       <div
         aria-hidden="true"
