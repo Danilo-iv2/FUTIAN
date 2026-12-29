@@ -114,7 +114,7 @@ export default function FutianRoll() {
     );
 
     if (wordRef.current) {
-      const wordScale = 1 - 0.32 * easedZoom; // 1 -> 0.68
+      const wordScale = 1 - 0.2 * easedZoom; // 1 -> 0.80
       wordRef.current.style.opacity = fadeT.toFixed(4);
       wordRef.current.style.transform = `scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
     }
