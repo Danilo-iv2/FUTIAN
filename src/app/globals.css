@@ -104,7 +104,6 @@ body {
 
 /* Apple Liquid Glass circular orb with real backdrop refraction */
 .liquid-glass-orb {
-  position: relative;
   background:
     radial-gradient(120% 90% at 28% 12%, var(--glass-sheen) 0%, var(--glass-sheen-mid) 46%, transparent 78%),
     radial-gradient(90% 80% at 75% 88%, var(--glass-sheen-mid) 0%, transparent 65%),

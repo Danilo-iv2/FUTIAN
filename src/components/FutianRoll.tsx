@@ -132,9 +132,13 @@ export default function FutianRoll() {
         menuButtonRef.current.style.transform = "";
         menuButtonRef.current.style.pointerEvents = "auto";
       } else {
-        const btnScale = 0.88 + 0.12 * easedZoom; // 0.88 -> 1.0
-        menuButtonRef.current.style.opacity = easedZoom.toFixed(4);
-        menuButtonRef.current.style.transform = `scale3d(${btnScale.toFixed(5)}, ${btnScale.toFixed(5)}, 1)`;
+        // Camera pull-back entrance: zooms in from off-screen top-left (scale 1.65 -> 1.0)
+        const inv = 1 - easedZoom;
+        const offsetPx = -76 * inv;
+        const btnScale = 1 + 0.65 * inv;
+        const btnOpacity = Math.min(1, easedZoom * 2.4);
+        menuButtonRef.current.style.opacity = btnOpacity.toFixed(4);
+        menuButtonRef.current.style.transform = `translate3d(${offsetPx.toFixed(2)}px, ${offsetPx.toFixed(2)}px, 0) scale3d(${btnScale.toFixed(5)}, ${btnScale.toFixed(5)}, 1)`;
         menuButtonRef.current.style.pointerEvents = "none";
       }
     }
@@ -215,8 +219,11 @@ export default function FutianRoll() {
         aria-label="Open menu"
         className="liquid-glass-orb fixed left-4 top-4 z-20 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95 sm:left-6 sm:top-6"
         style={{
+          position: "fixed",
+          top: "max(1rem, env(safe-area-inset-top))",
+          left: "max(1rem, env(safe-area-inset-left))",
           opacity: 0,
-          transform: "scale3d(0.88, 0.88, 1)",
+          transform: "translate3d(-76px, -76px, 0) scale3d(1.65, 1.65, 1)",
           pointerEvents: "none",
           willChange: "transform, opacity",
         }}
