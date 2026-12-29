@@ -14,7 +14,6 @@ const EASE_IN_STEPS = 0.35;
 const EASE_OUT_STEPS = 1.8;
 const INITIAL_DELAY_MS = 280;
 const REPLAY_DELAY_MS = 140;
-const POST_SETTLE_DELAY_MS = 650;
 const ZOOM_TRANSITION = "600ms cubic-bezier(0.16, 1, 0.3, 1)";
 
 const WATERMARK_ROWS = Array.from({ length: 34 }, (_, r) => r);
@@ -119,11 +118,8 @@ export default function FutianRoll() {
             rafRef.current = requestAnimationFrame(tick);
           } else {
             rafRef.current = null;
-
-            // Brief beat on settled FUTIAN, then synced zoom-out + watermark depth reveal
-            schedule(() => {
-              setIsZoomedOut(true);
-            }, POST_SETTLE_DELAY_MS);
+            // Immediately zoom out and reveal watermark the moment the last letter lands
+            setIsZoomedOut(true);
           }
         };
 
