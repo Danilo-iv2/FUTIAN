@@ -69,6 +69,7 @@ function easeInOutCubic(t: number): number {
 
 export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const wordRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -113,7 +114,16 @@ export default function FutianRoll() {
 
     if (wordRef.current) {
       const wordScale = 1 - 0.32 * easedZoom; // 1 -> 0.68
+      const letterGapEm = -0.16 * easedZoom; // tighten character spacing as it zooms out
       wordRef.current.style.transform = `scale(${wordScale.toFixed(5)})`;
+      wordRef.current.style.gap = `${letterGapEm.toFixed(4)}em`;
+    }
+
+    // Optically tighten the narrow "I" slot (index 3) as FUTIAN zooms out
+    const iSlot = slotRefs.current[3];
+    if (iSlot) {
+      const iWidthEm = 0.98 - 0.4 * easedZoom; // 0.98em -> 0.58em
+      iSlot.style.width = `${iWidthEm.toFixed(4)}em`;
     }
 
     if (watermarkRef.current) {
@@ -238,6 +248,9 @@ export default function FutianRoll() {
           return (
             <div
               key={reel.index}
+              ref={(el) => {
+                slotRefs.current[i] = el;
+              }}
               className="reel-mask relative overflow-hidden"
               style={{
                 width: "0.98em",
