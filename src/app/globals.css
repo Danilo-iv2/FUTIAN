@@ -149,6 +149,69 @@ body {
   box-shadow: inset 0 0.75px 0.5px rgba(255, 255, 255, 0.32);
 }
 
+/* Ultra-thin, flat, arrowless smart scrollbar for the Liquid Glass chat input */
+.composer-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.composer-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.composer-scroll::-webkit-scrollbar-track,
+.composer-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.composer-scroll::-webkit-scrollbar-track {
+  margin: 4px 0;
+}
+
+.composer-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(245, 245, 247, 0.18);
+  border-radius: 9999px;
+  border: none;
+  transition: background-color 0.2s ease;
+}
+
+.composer-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(245, 245, 247, 0.36);
+}
+
+.composer-scroll::-webkit-scrollbar-thumb:active {
+  background-color: rgba(245, 245, 247, 0.52);
+}
+
+@media (prefers-color-scheme: light) {
+  .composer-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(29, 29, 31, 0.18);
+  }
+
+  .composer-scroll:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(29, 29, 31, 0.36);
+  }
+
+  .composer-scroll::-webkit-scrollbar-thumb:active {
+    background-color: rgba(29, 29, 31, 0.52);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .composer-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(245, 245, 247, 0.24) transparent;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .composer-scroll {
+      scrollbar-color: rgba(29, 29, 31, 0.24) transparent;
+    }
+  }
+}
+
 .liquid-glass-tab-active {
   background: rgba(255, 255, 255, 0.09);
   -webkit-backdrop-filter: blur(2px) saturate(150%);

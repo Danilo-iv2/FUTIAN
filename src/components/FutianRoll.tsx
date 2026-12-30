@@ -1144,7 +1144,7 @@ export default function FutianRoll() {
                   data-lpignore="true"
                   data-1p-ignore="true"
                   data-form-type="other"
-                  className={`max-h-36 min-w-0 resize-none touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
+                  className={`composer-scroll max-h-36 min-w-0 resize-none touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
                     isComposerExpanded ? "w-full py-0.5 pr-2.5" : "flex-1 py-2"
                   }`}
                 />
