@@ -340,6 +340,7 @@ export default function FutianRoll() {
   const textExpandedRef = useRef(false);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuClosing, setMenuClosing] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
@@ -852,7 +853,7 @@ export default function FutianRoll() {
 
   // Keep overlap mask synced smoothly across keyboard open/close, menu tilt, and composer state changes
   useLayoutEffect(() => {
-    scheduleMaskTracking(450);
+    scheduleMaskTracking(1000);
   }, [keyboardOpen, menuOpen, textExpanded, isListening, scheduleMaskTracking]);
 
   // Keep overlap mask & textarea height synced whenever page container, chat bubble, or screen orientation changes
@@ -996,16 +997,30 @@ export default function FutianRoll() {
     };
   }, [scheduleMaskTracking]);
 
+  const closeMenu = useCallback(() => {
+    setMenuOpen((prev) => {
+      if (prev) setMenuClosing(true);
+      return false;
+    });
+  }, []);
+
+  const toggleMenu = useCallback(() => {
+    setMenuOpen((prev) => {
+      setMenuClosing(prev);
+      return !prev;
+    });
+  }, []);
+
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setMenuOpen(false);
+        closeMenu();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+  }, [menuOpen, closeMenu]);
 
   useEffect(() => {
     setGlassMaps(
@@ -1230,9 +1245,14 @@ export default function FutianRoll() {
       <main
         aria-label="FUTIAN"
         onClick={() => {
-          if (menuOpen) setMenuOpen(false);
+          if (menuOpen) closeMenu();
         }}
-        className={`page-sheet${menuOpen ? " is-open" : ""}`}
+        onAnimationEnd={(e) => {
+          if (e.animationName === "desktop-book-close") {
+            setMenuClosing(false);
+          }
+        }}
+        className={`page-sheet${menuOpen ? " is-open" : menuClosing ? " is-closing" : ""}`}
       >
         {/* Inner content ignores clicks while pushed over; padding balances vertical center above bottom dock */}
         <div
@@ -1262,7 +1282,7 @@ export default function FutianRoll() {
               aria-expanded={menuOpen}
               onClick={(e) => {
                 e.stopPropagation();
-                setMenuOpen((prev) => !prev);
+                toggleMenu();
               }}
               className="liquid-glass-orb flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
               style={{
@@ -1304,6 +1324,7 @@ export default function FutianRoll() {
             {/* Bottom Liquid Glass chat input + 4 menu buttons (Chat, Library, Update, Map) */}
             <div
               ref={bottomDockRef}
+              onClick={(e) => e.stopPropagation()}
               className="absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-[540px] flex-col gap-3 px-4"
               style={{
                 paddingBottom: keyboardOpen
