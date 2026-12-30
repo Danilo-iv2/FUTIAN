@@ -69,6 +69,7 @@ export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const wordRef = useRef<HTMLDivElement | null>(null);
+  const wordMaskRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
   const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -84,6 +85,40 @@ export default function FutianRoll() {
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
+  // Fade ONLY the portion of the foreground "FUTIAN" word covered by the chat input bubble
+  // so covered pixels match the faint watermark while uncovered pixels stay bold & solid.
+  const syncWordOverlapMask = useCallback(() => {
+    const maskEl = wordMaskRef.current;
+    const formEl = formRef.current;
+    if (!maskEl || !formEl) return;
+
+    const wordRect = maskEl.getBoundingClientRect();
+    const formRect = formEl.getBoundingClientRect();
+
+    const overlapsHorizontally =
+      formRect.right > wordRect.left && formRect.left < wordRect.right;
+
+    if (!overlapsHorizontally || formRect.top >= wordRect.bottom) {
+      maskEl.style.maskImage = "none";
+      maskEl.style.webkitMaskImage = "none";
+      return;
+    }
+
+    const cutY = formRect.top - wordRect.top;
+    if (cutY <= 0) {
+      const fullFade = "linear-gradient(to bottom, rgba(0,0,0,0.09), rgba(0,0,0,0.09))";
+      maskEl.style.maskImage = fullFade;
+      maskEl.style.webkitMaskImage = fullFade;
+      return;
+    }
+
+    const y1 = Math.max(0, cutY).toFixed(1);
+    const y2 = Math.max(0, cutY + 2).toFixed(1);
+    const partialFade = `linear-gradient(to bottom, rgba(0,0,0,1) 0px, rgba(0,0,0,1) ${y1}px, rgba(0,0,0,0.09) ${y2}px, rgba(0,0,0,0.09) 100%)`;
+    maskEl.style.maskImage = partialFade;
+    maskEl.style.webkitMaskImage = partialFade;
+  }, []);
+
   // Expand chat input into a 2-row auto-growing card before text reaches the mic button,
   // and auto-grow textarea height smoothly across multiple lines without losing focus.
   useEffect(() => {
@@ -95,6 +130,7 @@ export default function FutianRoll() {
       setIsComposerExpanded(false);
       ta.style.height = "auto";
       ta.scrollLeft = 0;
+      syncWordOverlapMask();
       return;
     }
 
@@ -122,7 +158,28 @@ export default function FutianRoll() {
     ta.scrollLeft = 0;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
-  }, [prompt, isComposerExpanded]);
+    syncWordOverlapMask();
+  }, [prompt, isComposerExpanded, syncWordOverlapMask]);
+
+  // Keep overlap mask synced whenever the chat bubble or viewport resizes
+  useEffect(() => {
+    const formEl = formRef.current;
+    const maskEl = wordMaskRef.current;
+    if (!formEl || !maskEl || typeof ResizeObserver === "undefined") return;
+
+    const ro = new ResizeObserver(() => {
+      syncWordOverlapMask();
+    });
+    ro.observe(formEl);
+    ro.observe(maskEl);
+    window.addEventListener("resize", syncWordOverlapMask);
+    syncWordOverlapMask();
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncWordOverlapMask);
+    };
+  }, [syncWordOverlapMask]);
 
   const handleSelectTab = useCallback(
     (next: NavTab) => {
@@ -152,6 +209,7 @@ export default function FutianRoll() {
       document.documentElement.style.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
       const isKb = maxHeight - vv.height > 140;
       setKeyboardOpen(isKb);
+      requestAnimationFrame(syncWordOverlapMask);
     };
 
     syncViewport();
@@ -163,7 +221,7 @@ export default function FutianRoll() {
       document.documentElement.style.removeProperty("--vvh");
       document.documentElement.style.removeProperty("--vvt");
     };
-  }, []);
+  }, [syncWordOverlapMask]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -478,10 +536,10 @@ export default function FutianRoll() {
                   if (!prompt.trim()) return;
                   setPrompt("");
                 }}
-                className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden transition-[border-radius,padding] duration-200 ${
+                className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden pb-1.5 pl-4 pr-1.5 transition-[border-radius,padding] duration-200 ${
                   isComposerExpanded
-                    ? "flex-col items-stretch gap-2 rounded-[26px] px-4 pb-2 pt-3"
-                    : "flex-row items-center gap-2 rounded-[28px] py-1.5 pl-4 pr-1.5"
+                    ? "flex-col items-stretch gap-2 rounded-[26px] pt-3"
+                    : "flex-row items-center gap-2 rounded-[26px] pt-1.5"
                 }`}
               >
                 <textarea
@@ -508,7 +566,7 @@ export default function FutianRoll() {
                   data-1p-ignore="true"
                   data-form-type="other"
                   className={`max-h-36 min-w-0 resize-none touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
-                    isComposerExpanded ? "w-full py-0.5" : "flex-1 py-2"
+                    isComposerExpanded ? "w-full py-0.5 pr-2.5" : "flex-1 py-2"
                   }`}
                 />
 
@@ -797,59 +855,64 @@ export default function FutianRoll() {
             </div>
           </div>
 
-          {/* Foreground thick bold FUTIAN rolling text */}
+          {/* Foreground thick bold FUTIAN rolling text (partially fades behind chat bubble on overlap) */}
           <div
-            ref={wordRef}
-            aria-hidden="true"
-            className="relative z-10 flex items-center justify-center font-sans font-black tracking-tight"
-            style={{
-              fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
-              fontWeight: 900,
-              lineHeight: 1,
-              opacity: 0,
-              transform: "scale3d(1, 1, 1)",
-              willChange: "transform, opacity",
-            }}
+            ref={wordMaskRef}
+            className="relative z-10 flex items-center justify-center"
           >
-            {REELS.map((reel, i) => {
-              const startProgress = computeReelProgress(START_OFFSET_STEPS - i, reel.steps);
-              const initialY = CENTER_OFFSET_EM - (reel.steps - startProgress) * SLOT_HEIGHT_EM;
-              return (
-                <div
-                  key={reel.index}
-                  ref={(el) => {
-                    slotRefs.current[i] = el;
-                  }}
-                  className="reel-mask relative overflow-hidden will-change-transform"
-                  style={{
-                    width: "0.98em",
-                    height: `${VIEWPORT_HEIGHT_EM}em`,
-                  }}
-                >
+            <div
+              ref={wordRef}
+              aria-hidden="true"
+              className="flex items-center justify-center font-sans font-black tracking-tight"
+              style={{
+                fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
+                fontWeight: 900,
+                lineHeight: 1,
+                opacity: 0,
+                transform: "scale3d(1, 1, 1)",
+                willChange: "transform, opacity",
+              }}
+            >
+              {REELS.map((reel, i) => {
+                const startProgress = computeReelProgress(START_OFFSET_STEPS - i, reel.steps);
+                const initialY = CENTER_OFFSET_EM - (reel.steps - startProgress) * SLOT_HEIGHT_EM;
+                return (
                   <div
+                    key={reel.index}
                     ref={(el) => {
-                      stripRefs.current[i] = el;
+                      slotRefs.current[i] = el;
                     }}
-                    className="absolute inset-x-0 top-0 flex flex-col items-center will-change-transform"
+                    className="reel-mask relative overflow-hidden will-change-transform"
                     style={{
-                      transform: `translate3d(0, ${initialY}em, 0)`,
+                      width: "0.98em",
+                      height: `${VIEWPORT_HEIGHT_EM}em`,
                     }}
                   >
-                    {reel.letters.map((letter, idx) => (
-                      <span
-                        key={idx}
-                        className="flex w-full items-center justify-center"
-                        style={{
-                          height: `${SLOT_HEIGHT_EM}em`,
-                        }}
-                      >
-                        {letter}
-                      </span>
-                    ))}
+                    <div
+                      ref={(el) => {
+                        stripRefs.current[i] = el;
+                      }}
+                      className="absolute inset-x-0 top-0 flex flex-col items-center will-change-transform"
+                      style={{
+                        transform: `translate3d(0, ${initialY}em, 0)`,
+                      }}
+                    >
+                      {reel.letters.map((letter, idx) => (
+                        <span
+                          key={idx}
+                          className="flex w-full items-center justify-center"
+                          style={{
+                            height: `${SLOT_HEIGHT_EM}em`,
+                          }}
+                        >
+                          {letter}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </main>
