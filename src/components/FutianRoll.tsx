@@ -22,6 +22,7 @@ type NavTab = "chat" | "library" | "update" | "map";
 const NAV_TABS: NavTab[] = ["chat", "library", "update", "map"];
 type SideMenuId =
   | "search"
+  | "new-chat"
   | "portal"
   | "site"
   | "library"
@@ -1018,7 +1019,9 @@ export default function FutianRoll() {
   const handleSelectMenuItem = useCallback(
     (id: SideMenuId) => {
       setActiveMenuItem(id);
-      if (id === "library" || id === "update" || id === "map") {
+      if (id === "new-chat") {
+        handleSelectTab("chat");
+      } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
       }
     },
@@ -1296,6 +1299,26 @@ export default function FutianRoll() {
                 ),
               },
               {
+                id: "new-chat" as SideMenuId,
+                label: "New Chat",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                    <path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z" />
+                  </svg>
+                ),
+              },
+              {
                 id: "portal" as SideMenuId,
                 label: "Portal",
                 icon: (
@@ -1476,7 +1499,7 @@ export default function FutianRoll() {
                 {
                   opacity: menuOpen ? 1 : 0,
                   transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-12px, 0, 0)",
-                  "--reveal-delay": menuOpen ? "246ms" : "0ms",
+                  "--reveal-delay": menuOpen ? "274ms" : "0ms",
                 } as React.CSSProperties
               }
             >
@@ -1513,7 +1536,7 @@ export default function FutianRoll() {
                 {
                   opacity: menuOpen ? 1 : 0,
                   transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-12px, 0, 0)",
-                  "--reveal-delay": menuOpen ? "274ms" : "0ms",
+                  "--reveal-delay": menuOpen ? "302ms" : "0ms",
                 } as React.CSSProperties
               }
             >
