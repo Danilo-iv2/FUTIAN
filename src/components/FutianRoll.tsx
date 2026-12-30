@@ -1310,9 +1310,17 @@ export default function FutianRoll() {
                     strokeLinejoin="round"
                     aria-hidden="true"
                   >
-                    <path d="M5 20V11a7 7 0 0 1 14 0v9" />
-                    <path d="M9 20v-7a3 3 0 0 1 6 0v7" />
-                    <path d="M3 20h18" />
+                    <rect x="3.5" y="3.5" width="7" height="7" rx="2" />
+                    <rect
+                      x="14.1"
+                      y="4.1"
+                      width="5.8"
+                      height="5.8"
+                      rx="1.5"
+                      transform="rotate(45 17 7)"
+                    />
+                    <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
+                    <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
                   </svg>
                 ),
               },
