@@ -466,8 +466,20 @@ export default function FutianRoll() {
                       fill="currentColor"
                       aria-hidden="true"
                     >
-                      <path d="M9.5 4C5.36 4 2 6.86 2 10.4c0 1.72.78 3.28 2.06 4.42-.14 1.07-.56 2.13-1.18 2.9-.17.21-.01.53.26.5 1.38-.15 2.72-.63 3.74-1.37.82.22 1.7.35 2.62.35 4.14 0 7.5-2.86 7.5-6.4S13.64 4 9.5 4z" />
-                      <path d="M17.8 9.95c.13.47.2.96.2 1.45 0 3.78-3.38 6.85-7.72 7.12.92.86 2.24 1.4 3.72 1.4.68 0 1.33-.1 1.94-.28.78.57 1.78.93 2.83 1.05.21.02.34-.22.21-.39-.48-.6-.8-1.42-.91-2.25.98-.88 1.58-2.08 1.58-3.4 0-2.16-1.6-3.98-3.85-4.7z" />
+                      <defs>
+                        <mask id="chat-bubble-cutout">
+                          <rect width="24" height="24" fill="white" />
+                          <circle cx="15.4" cy="15.2" r="7.3" fill="black" />
+                        </mask>
+                      </defs>
+                      {/* Back top-left bubble with clean crescent cutout */}
+                      <g mask="url(#chat-bubble-cutout)">
+                        <circle cx="10" cy="9.6" r="7.2" />
+                        <path d="M 4.4 13.8 L 3.0 16.1 C 2.8 16.45 3.05 16.8 3.45 16.8 L 10 16.8 Z" />
+                      </g>
+                      {/* Front bottom-right round bubble */}
+                      <circle cx="15.4" cy="15.2" r="5.3" />
+                      <path d="M 19.5 18.1 L 20.8 19.9 C 21.0 20.2 20.8 20.5 20.45 20.5 L 15.4 20.5 Z" />
                     </svg>
                   ) : (
                     <svg
@@ -476,13 +488,22 @@ export default function FutianRoll() {
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth="1.75"
+                      strokeWidth="1.8"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       aria-hidden="true"
                     >
-                      <path d="M9.5 4.5C5.63 4.5 2.5 7.19 2.5 10.5c0 1.63.76 3.1 2 4.18-.15 1.02-.52 1.95-1.05 2.62 1.24-.15 2.45-.58 3.38-1.26.82.29 1.72.46 2.67.46 3.87 0 7-2.69 7-6s-3.13-6-7-6z" />
-                      <path d="M16.4 10.1c2.4.55 4.1 2.34 4.1 4.5 0 1.25-.56 2.39-1.5 3.22.1.78.4 1.52.82 2.05-.96-.11-1.88-.44-2.6-.96-.57.18-1.18.29-1.82.29-1.74 0-3.27-.75-4.18-1.88" />
+                      <defs>
+                        <mask id="chat-bubble-outline-cutout">
+                          <rect width="24" height="24" fill="white" />
+                          <circle cx="15.4" cy="15.2" r="7.2" fill="black" />
+                        </mask>
+                      </defs>
+                      <path
+                        mask="url(#chat-bubble-outline-cutout)"
+                        d="M 10 2.6 A 7 7 0 1 1 4.8 14.3 L 3.3 16.4 L 10 16.6 A 7 7 0 0 0 10 2.6 Z"
+                      />
+                      <path d="M 15.4 10.1 A 5.1 5.1 0 1 0 19.3 18.4 L 20.6 20.1 L 15.4 20.3 A 5.1 5.1 0 0 0 15.4 10.1 Z" />
                     </svg>
                   )}
                   <span className="text-[11px] font-medium leading-none tracking-tight">
