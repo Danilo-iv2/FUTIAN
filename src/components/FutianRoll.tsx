@@ -323,6 +323,7 @@ function easeInOutCubic(t: number): number {
 export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const pageSheetInnerRef = useRef<HTMLDivElement | null>(null);
   const wordRef = useRef<HTMLDivElement | null>(null);
   const wordMaskRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
@@ -332,6 +333,11 @@ export default function FutianRoll() {
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const maskTrackRafRef = useRef<number | null>(null);
+  const maskTrackUntilRef = useRef(0);
+  const lastAppliedMaskRef = useRef<string>("");
+  const lastFormWidthRef = useRef(0);
+  const textExpandedRef = useRef(false);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
@@ -361,6 +367,7 @@ export default function FutianRoll() {
   const programmaticFocusRef = useRef(false);
   const promptRef = useRef("");
   promptRef.current = prompt;
+  textExpandedRef.current = textExpanded;
 
   const isComposerExpanded = isListening || textExpanded;
 
@@ -699,8 +706,8 @@ export default function FutianRoll() {
     };
   }, [stopListening]);
 
-  // Fade ONLY the portion of the foreground "FUTIAN" word covered by the chat input bubble
-  // so covered pixels match the faint watermark while uncovered pixels stay bold & solid.
+  // Fade ONLY the exact vertical portion of the foreground "FUTIAN" word covered by the chat input bubble
+  // so covered pixels match the faint watermark while uncovered pixels stay 100% bold & solid.
   const syncWordOverlapMask = useCallback(() => {
     const maskEl = wordMaskRef.current;
     const formEl = formRef.current;
@@ -709,42 +716,102 @@ export default function FutianRoll() {
     const wordRect = maskEl.getBoundingClientRect();
     const formRect = formEl.getBoundingClientRect();
 
+    if (wordRect.height <= 0 || formRect.height <= 0) return;
+
     const overlapsHorizontally =
       formRect.right > wordRect.left && formRect.left < wordRect.right;
 
-    if (!overlapsHorizontally || formRect.top >= wordRect.bottom) {
-      maskEl.style.maskImage = "none";
-      maskEl.style.webkitMaskImage = "none";
-      return;
+    // Percentage stops are completely invariant to DPR, browser zoom, and 3D transforms
+    const topPct = ((formRect.top - wordRect.top) / wordRect.height) * 100;
+    const bottomPct = ((formRect.bottom - wordRect.top) / wordRect.height) * 100;
+    const featherPct = (1.5 / wordRect.height) * 100;
+
+    let nextMask = "";
+    if (!overlapsHorizontally || topPct >= 100 || bottomPct <= 0) {
+      nextMask = "";
+    } else if (topPct <= 0 && bottomPct >= 100) {
+      nextMask = "linear-gradient(to bottom, rgba(0,0,0,0.09), rgba(0,0,0,0.09))";
+    } else {
+      const stops: string[] = [];
+      if (topPct > 0) {
+        const t1 = Math.max(0, topPct).toFixed(2);
+        const t2 = Math.min(100, topPct + featherPct).toFixed(2);
+        stops.push(
+          `rgba(0,0,0,1) 0%`,
+          `rgba(0,0,0,1) ${t1}%`,
+          `rgba(0,0,0,0.09) ${t2}%`
+        );
+      } else {
+        stops.push(`rgba(0,0,0,0.09) 0%`);
+      }
+
+      if (bottomPct < 100) {
+        const b1 = Math.max(0, bottomPct - featherPct).toFixed(2);
+        const b2 = Math.min(100, bottomPct).toFixed(2);
+        stops.push(
+          `rgba(0,0,0,0.09) ${b1}%`,
+          `rgba(0,0,0,1) ${b2}%`,
+          `rgba(0,0,0,1) 100%`
+        );
+      } else {
+        stops.push(`rgba(0,0,0,0.09) 100%`);
+      }
+
+      nextMask = `linear-gradient(to bottom, ${stops.join(", ")})`;
     }
 
-    const cutY = formRect.top - wordRect.top;
-    if (cutY <= 0) {
-      const fullFade = "linear-gradient(to bottom, rgba(0,0,0,0.09), rgba(0,0,0,0.09))";
-      maskEl.style.maskImage = fullFade;
-      maskEl.style.webkitMaskImage = fullFade;
-      return;
+    if (lastAppliedMaskRef.current !== nextMask) {
+      lastAppliedMaskRef.current = nextMask;
+      maskEl.style.maskImage = nextMask;
+      maskEl.style.webkitMaskImage = nextMask;
     }
-
-    const y1 = Math.max(0, cutY).toFixed(1);
-    const y2 = Math.max(0, cutY + 2).toFixed(1);
-    const partialFade = `linear-gradient(to bottom, rgba(0,0,0,1) 0px, rgba(0,0,0,1) ${y1}px, rgba(0,0,0,0.09) ${y2}px, rgba(0,0,0,0.09) 100%)`;
-    maskEl.style.maskImage = partialFade;
-    maskEl.style.webkitMaskImage = partialFade;
   }, []);
 
-  // Expand chat input into a 2-row auto-growing card before text reaches the mic button,
-  // and auto-grow textarea height smoothly across multiple lines without losing focus.
+  // Track the overlap mask frame-by-frame across CSS transitions, keyboard animations, and screen rotations
+  const scheduleMaskTracking = useCallback(
+    (durationMs = 450) => {
+      syncWordOverlapMask();
+      const targetEnd = performance.now() + durationMs;
+      if (targetEnd > maskTrackUntilRef.current) {
+        maskTrackUntilRef.current = targetEnd;
+      }
+      if (maskTrackRafRef.current !== null) return;
+
+      const step = (now: number) => {
+        syncWordOverlapMask();
+        if (now < maskTrackUntilRef.current) {
+          maskTrackRafRef.current = requestAnimationFrame(step);
+        } else {
+          maskTrackRafRef.current = null;
+        }
+      };
+
+      maskTrackRafRef.current = requestAnimationFrame(step);
+    },
+    [syncWordOverlapMask]
+  );
+
   useEffect(() => {
+    return () => {
+      if (maskTrackRafRef.current !== null) {
+        cancelAnimationFrame(maskTrackRafRef.current);
+        maskTrackRafRef.current = null;
+      }
+    };
+  }, []);
+
+  // Re-measure composer expansion & textarea height (runs on typing AND width/orientation changes)
+  const syncComposerLayout = useCallback(() => {
     const ta = textareaRef.current;
     const form = formRef.current;
     if (!ta || !form) return;
 
-    if (!prompt) {
+    const currentPrompt = promptRef.current;
+    if (!currentPrompt) {
       setTextExpanded(false);
       ta.style.height = "auto";
       ta.scrollLeft = 0;
-      syncWordOverlapMask();
+      scheduleMaskTracking(320);
       return;
     }
 
@@ -752,16 +819,18 @@ export default function FutianRoll() {
     // Available width on the single-line pill before hitting the mic + send buttons
     const singleLineLimit = Math.max(120, formWidth - 132);
 
-    let shouldExpand = prompt.includes("\n");
+    let shouldExpand = currentPrompt.includes("\n");
     if (!shouldExpand) {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
       if (ctx) {
         const computed = window.getComputedStyle(ta);
         ctx.font = `${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
-        const textWidth = ctx.measureText(prompt).width;
+        const textWidth = ctx.measureText(currentPrompt).width;
         // Small hysteresis (14px) prevents flickering right at the boundary
-        const threshold = textExpanded ? singleLineLimit - 14 : singleLineLimit;
+        const threshold = textExpandedRef.current
+          ? singleLineLimit - 14
+          : singleLineLimit;
         shouldExpand = textWidth >= threshold;
       }
     }
@@ -772,28 +841,81 @@ export default function FutianRoll() {
     ta.scrollLeft = 0;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
-    syncWordOverlapMask();
-  }, [prompt, textExpanded, isListening, syncWordOverlapMask]);
+    scheduleMaskTracking(320);
+  }, [scheduleMaskTracking]);
 
-  // Keep overlap mask synced whenever the chat bubble or viewport resizes
+  // Expand chat input into a 2-row auto-growing card before text reaches the mic button,
+  // and auto-grow textarea height smoothly across multiple lines without losing focus.
+  useEffect(() => {
+    syncComposerLayout();
+  }, [prompt, textExpanded, isListening, syncComposerLayout]);
+
+  // Keep overlap mask synced smoothly across keyboard open/close, menu tilt, and composer state changes
+  useLayoutEffect(() => {
+    scheduleMaskTracking(450);
+  }, [keyboardOpen, menuOpen, textExpanded, isListening, scheduleMaskTracking]);
+
+  // Keep overlap mask & textarea height synced whenever page container, chat bubble, or screen orientation changes
   useEffect(() => {
     const formEl = formRef.current;
     const maskEl = wordMaskRef.current;
-    if (!formEl || !maskEl || typeof ResizeObserver === "undefined") return;
+    const innerEl = pageSheetInnerRef.current;
+    if (!formEl || !maskEl) return;
 
-    const ro = new ResizeObserver(() => {
+    lastFormWidthRef.current = formEl.clientWidth;
+
+    const handleResizeOrRotate = () => {
+      syncComposerLayout();
+      scheduleMaskTracking(750);
+    };
+
+    const handleTransitionEnd = () => {
       syncWordOverlapMask();
-    });
-    ro.observe(formEl);
-    ro.observe(maskEl);
-    window.addEventListener("resize", syncWordOverlapMask);
-    syncWordOverlapMask();
+    };
+
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (formEl.clientWidth !== lastFormWidthRef.current) {
+              lastFormWidthRef.current = formEl.clientWidth;
+              syncComposerLayout();
+            }
+            scheduleMaskTracking(450);
+          })
+        : null;
+
+    const handleFocusChange = () => {
+      scheduleMaskTracking(600);
+    };
+
+    ro?.observe(formEl);
+    ro?.observe(maskEl);
+    if (innerEl) {
+      ro?.observe(innerEl);
+      innerEl.addEventListener("transitionend", handleTransitionEnd);
+    }
+    formEl.addEventListener("transitionend", handleTransitionEnd);
+    formEl.addEventListener("focusin", handleFocusChange);
+    formEl.addEventListener("focusout", handleFocusChange);
+    window.addEventListener("resize", handleResizeOrRotate);
+    window.addEventListener("orientationchange", handleResizeOrRotate);
+    const screenOrientation = window.screen?.orientation;
+    screenOrientation?.addEventListener?.("change", handleResizeOrRotate);
+    scheduleMaskTracking(350);
 
     return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", syncWordOverlapMask);
+      ro?.disconnect();
+      if (innerEl) {
+        innerEl.removeEventListener("transitionend", handleTransitionEnd);
+      }
+      formEl.removeEventListener("transitionend", handleTransitionEnd);
+      formEl.removeEventListener("focusin", handleFocusChange);
+      formEl.removeEventListener("focusout", handleFocusChange);
+      window.removeEventListener("resize", handleResizeOrRotate);
+      window.removeEventListener("orientationchange", handleResizeOrRotate);
+      screenOrientation?.removeEventListener?.("change", handleResizeOrRotate);
     };
-  }, [syncWordOverlapMask]);
+  }, [syncComposerLayout, syncWordOverlapMask, scheduleMaskTracking]);
 
   const handleSelectTab = useCallback(
     (next: NavTab) => {
@@ -811,31 +933,68 @@ export default function FutianRoll() {
 
   const activeTabIndex = NAV_TABS.indexOf(activeTab);
 
-  // Keep layout auto-fitted to the visual viewport when the mobile keyboard opens/closes
+  // Keep layout auto-fitted to the visual viewport when the mobile keyboard opens/closes or screen rotates
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
 
-    let maxHeight = window.innerHeight;
+    const getOrientationKey = (): "portrait" | "landscape" =>
+      window.innerWidth > window.innerHeight ? "landscape" : "portrait";
+
+    const maxHeightByOrientation: Record<"portrait" | "landscape", number> = {
+      portrait: 0,
+      landscape: 0,
+    };
+    let lastOrientation = getOrientationKey();
+    maxHeightByOrientation[lastOrientation] = Math.max(window.innerHeight, vv.height);
+
     const syncViewport = () => {
-      if (vv.height > maxHeight) maxHeight = vv.height;
+      const orientation = getOrientationKey();
+      const currentFullHeight = Math.max(window.innerHeight, vv.height);
+
+      if (orientation !== lastOrientation) {
+        lastOrientation = orientation;
+        if (
+          maxHeightByOrientation[orientation] === 0 ||
+          currentFullHeight > maxHeightByOrientation[orientation]
+        ) {
+          maxHeightByOrientation[orientation] = currentFullHeight;
+        }
+      } else if (vv.height > maxHeightByOrientation[orientation]) {
+        maxHeightByOrientation[orientation] = vv.height;
+      }
+
       document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
       document.documentElement.style.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
-      const isKb = maxHeight - vv.height > 140;
+
+      const baselineHeight = maxHeightByOrientation[orientation];
+      const heightDrop = baselineHeight - vv.height;
+      const taFocusedWithKb =
+        document.activeElement === textareaRef.current && !isListeningRef.current;
+      const kbThreshold = orientation === "landscape" ? 100 : 140;
+      const isKb =
+        heightDrop > kbThreshold ||
+        (orientation === "landscape" && taFocusedWithKb && vv.height < 260);
+
       setKeyboardOpen(isKb);
-      requestAnimationFrame(syncWordOverlapMask);
+      scheduleMaskTracking(700);
     };
 
     syncViewport();
     vv.addEventListener("resize", syncViewport);
     vv.addEventListener("scroll", syncViewport);
+    window.addEventListener("orientationchange", syncViewport);
+    const screenOrientation = window.screen?.orientation;
+    screenOrientation?.addEventListener?.("change", syncViewport);
     return () => {
       vv.removeEventListener("resize", syncViewport);
       vv.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("orientationchange", syncViewport);
+      screenOrientation?.removeEventListener?.("change", syncViewport);
       document.documentElement.style.removeProperty("--vvh");
       document.documentElement.style.removeProperty("--vvt");
     };
-  }, [syncWordOverlapMask]);
+  }, [scheduleMaskTracking]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -954,11 +1113,12 @@ export default function FutianRoll() {
         rafRef.current = requestAnimationFrame(tick);
       } else {
         rafRef.current = null;
+        scheduleMaskTracking(250);
       }
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [applyFrame, clearScheduled]);
+  }, [applyFrame, clearScheduled, scheduleMaskTracking]);
 
   useEffect(() => {
     startAnimation();
@@ -1076,6 +1236,7 @@ export default function FutianRoll() {
       >
         {/* Inner content ignores clicks while pushed over; padding balances vertical center above bottom dock */}
         <div
+          ref={pageSheetInnerRef}
           className="page-sheet-inner relative flex h-full w-full items-center justify-center overflow-hidden transition-[padding] duration-200"
           style={{
             paddingTop: "env(safe-area-inset-top)",
