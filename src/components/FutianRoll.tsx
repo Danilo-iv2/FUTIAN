@@ -348,7 +348,9 @@ export default function FutianRoll() {
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatDropdownMaskRef = useRef<HTMLDivElement | null>(null);
   const chatMenuRef = useRef<HTMLDivElement | null>(null);
+  const chatDropdownRef = useRef<HTMLDivElement | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -1206,6 +1208,50 @@ export default function FutianRoll() {
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [chatMenuOpen]);
 
+  // Fade any chat bubble text directly underneath the open top-right options dropdown
+  useLayoutEffect(() => {
+    const maskEl = chatDropdownMaskRef.current;
+    if (!maskEl) return;
+
+    if (!chatMenuOpen) {
+      maskEl.style.maskImage = "";
+      maskEl.style.webkitMaskImage = "";
+      return;
+    }
+
+    const syncDropdownMask = () => {
+      const menuEl = chatMenuRef.current;
+      const dropEl = chatDropdownRef.current;
+      const targetMask = chatDropdownMaskRef.current;
+      if (!menuEl || !dropEl || !targetMask) return;
+
+      const wrapRect = targetMask.getBoundingClientRect();
+      const menuRect = menuEl.getBoundingClientRect();
+      const dw = dropEl.offsetWidth;
+      const dh = dropEl.offsetHeight;
+      if (wrapRect.width <= 0 || wrapRect.height <= 0 || dw <= 0 || dh <= 0) return;
+
+      const x = menuRect.right - wrapRect.left - dw;
+      const y = menuRect.bottom + 10 - wrapRect.top;
+      const W = Math.round(wrapRect.width);
+      const H = Math.round(wrapRect.height);
+
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><defs><mask id='m'><rect width='${W}' height='${H}' fill='white'/><rect x='${x.toFixed(1)}' y='${y.toFixed(1)}' width='${dw}' height='${dh}' rx='20' fill='rgb(23,23,23)'/></mask></defs><rect width='${W}' height='${H}' fill='black' mask='url(#m)'/></svg>`;
+      const maskUrl = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+      targetMask.style.maskImage = maskUrl;
+      targetMask.style.webkitMaskImage = maskUrl;
+    };
+
+    syncDropdownMask();
+    const rafId = requestAnimationFrame(syncDropdownMask);
+    window.addEventListener("resize", syncDropdownMask);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", syncDropdownMask);
+    };
+  }, [chatMenuOpen, messages.length, menuOpen, desktopTilted]);
+
   useEffect(() => {
     if (!menuOpen && !editingMessage && !chatMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1877,17 +1923,17 @@ export default function FutianRoll() {
                     </svg>
                   </button>
 
-                  {/* Right half of capsule: Vertical 3 dots -> morphs in-place to rounded square when open */}
+                  {/* Right half of capsule: Vertical 3 dots -> morphs in-place immediately as dropdown opens */}
                   <button
                     type="button"
                     aria-label="Chat options"
                     aria-haspopup="menu"
                     aria-expanded={chatMenuOpen}
                     onClick={() => setChatMenuOpen((prev) => !prev)}
-                    className={`liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center text-foreground transition-[border-radius,transform,background-color,border-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
+                    className={`liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center text-foreground transition-[border-radius,transform,background-color,border-color] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                       chatMenuOpen
                         ? "is-active rounded-[14px]"
-                        : "rounded-l-[6px] rounded-r-full"
+                        : "rounded-l-[6px] rounded-r-[24px]"
                     }`}
                   >
                     <svg
@@ -1907,6 +1953,7 @@ export default function FutianRoll() {
                 {/* Dropdown menu under the 3-dots button (strictly absolute so buttons never shift) */}
                 {chatMenuOpen && (
                   <div
+                    ref={chatDropdownRef}
                     role="menu"
                     aria-label="Chat options"
                     className="liquid-glass-strong chat-dropdown-enter z-30 flex min-w-[186px] flex-col gap-0.5 rounded-[20px] p-1.5 text-foreground"
@@ -2452,18 +2499,22 @@ export default function FutianRoll() {
             </div>
           </div>
 
-          {/* Temporary in-memory chat messages (clears on refresh); masked to fade behind bottom dock */}
+          {/* Temporary in-memory chat messages (clears on refresh); masked to fade behind top bar, bottom dock, and open options dropdown */}
           {messages.length > 0 && (
             <div className="chat-thread-mask pointer-events-none absolute inset-0 z-10">
               <div
-                ref={chatScrollRef}
-                className="composer-scroll pointer-events-auto h-full w-full overflow-y-auto px-4 select-text"
-                style={{
-                  paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 4.5rem)",
-                  paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
-                }}
+                ref={chatDropdownMaskRef}
+                className="pointer-events-none h-full w-full"
               >
-                <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
+                <div
+                  ref={chatScrollRef}
+                  className="composer-scroll pointer-events-auto h-full w-full overflow-y-auto px-4 select-text"
+                  style={{
+                    paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 4.5rem)",
+                    paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
+                  }}
+                >
+                  <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
                 {messages.map((msg) => {
                   const isCopied = copiedMessageId === msg.id;
                   return (
@@ -2541,6 +2592,7 @@ export default function FutianRoll() {
                     </div>
                   );
                 })}
+                  </div>
                 </div>
               </div>
             </div>
