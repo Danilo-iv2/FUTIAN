@@ -71,6 +71,18 @@ export default function FutianRoll() {
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
 
   useEffect(() => {
     setGlassMaps(
@@ -184,10 +196,7 @@ export default function FutianRoll() {
   }, [startAnimation, clearScheduled]);
 
   return (
-    <main
-      aria-label="FUTIAN"
-      className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground"
-    >
+    <div className="menu-stage select-none text-foreground">
       {/* Optical Liquid Glass SVG filter: 1.0px blur, Convex Squircle lens bending, subtle chromatic dispersion, razor-sharp specular rim */}
       <svg
         aria-hidden="true"
@@ -280,155 +289,180 @@ export default function FutianRoll() {
         </defs>
       </svg>
 
-      {/* Full-screen UI plane locked to the exact same zoom-out & fade as the watermark */}
-      <div
-        ref={uiLayerRef}
-        className="pointer-events-none fixed inset-0 z-20"
-        style={{
-          opacity: 0,
-          transform: "scale3d(1.16, 1.16, 1)",
-          willChange: "transform, opacity",
-        }}
-      >
-        <button
-          ref={menuButtonRef}
-          type="button"
-          aria-label="Open menu"
-          className="liquid-glass-orb flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
-          style={{
-            position: "absolute",
-            top: "max(1rem, env(safe-area-inset-top))",
-            left: "max(1rem, env(safe-area-inset-left))",
-            pointerEvents: "none",
-          }}
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-          >
-            <line
-              x1="3.5"
-              y1="7.25"
-              x2="16.5"
-              y2="7.25"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-            <line
-              x1="3.5"
-              y1="12.75"
-              x2="11.25"
-              y2="12.75"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-      </div>
-      {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
-      <div
-        aria-hidden="true"
-        className="watermark-mask pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      >
-        <div
-          ref={watermarkRef}
-          className="absolute inset-[-18%]"
-          style={{
-            opacity: 0,
-            transform: "scale3d(1.16, 1.16, 1)",
-            willChange: "transform, opacity",
-          }}
-        >
-          <svg
-            className="watermark-breathe h-full w-full text-foreground"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <defs>
-              <pattern
-                id="futian-watermark-pattern"
-                width="104"
-                height="28"
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(-45)"
-              >
-                <text
-                  x="0"
-                  y="20"
-                  fill="currentColor"
-                  fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
-                  fontWeight="700"
-                  fontSize="18"
-                  letterSpacing="0.16em"
-                >
-                  FUTIAN
-                </text>
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#futian-watermark-pattern)" />
-          </svg>
-        </div>
-      </div>
+      {/* Menu layer behind the main page container */}
+      <aside
+        aria-label="Menu"
+        aria-hidden={!menuOpen}
+        className="absolute inset-0 z-0"
+      />
 
-      {/* Foreground thick bold FUTIAN rolling text */}
-      <div
-        ref={wordRef}
-        aria-hidden="true"
-        className="relative z-10 flex items-center justify-center font-sans font-black tracking-tight"
-        style={{
-          fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
-          fontWeight: 900,
-          lineHeight: 1,
-          opacity: 0,
-          transform: "scale3d(1, 1, 1)",
-          willChange: "transform, opacity",
+      {/* Main page container sitting on top; slides right & tilts in 3D when open */}
+      <main
+        aria-label="FUTIAN"
+        onClick={() => {
+          if (menuOpen) setMenuOpen(false);
         }}
+        className={`page-sheet${menuOpen ? " is-open" : ""}`}
       >
-        {REELS.map((reel, i) => {
-          const startProgress = computeReelProgress(START_OFFSET_STEPS - i, reel.steps);
-          const initialY = CENTER_OFFSET_EM - (reel.steps - startProgress) * SLOT_HEIGHT_EM;
-          return (
-            <div
-              key={reel.index}
-              ref={(el) => {
-                slotRefs.current[i] = el;
+        {/* Inner content ignores clicks while pushed over */}
+        <div className="page-sheet-inner relative flex h-full w-full items-center justify-center overflow-hidden">
+          {/* Full-page UI plane locked to the exact same zoom-out & fade as the watermark */}
+          <div
+            ref={uiLayerRef}
+            className="pointer-events-none absolute inset-0 z-20"
+            style={{
+              opacity: 0,
+              transform: "scale3d(1.16, 1.16, 1)",
+              willChange: "transform, opacity",
+            }}
+          >
+            <button
+              ref={menuButtonRef}
+              type="button"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuOpen((prev) => !prev);
               }}
-              className="reel-mask relative overflow-hidden will-change-transform"
+              className="liquid-glass-orb flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
               style={{
-                width: "0.98em",
-                height: `${VIEWPORT_HEIGHT_EM}em`,
+                position: "absolute",
+                top: "max(1rem, env(safe-area-inset-top))",
+                left: "max(1rem, env(safe-area-inset-left))",
+                pointerEvents: "none",
               }}
             >
-              <div
-                ref={(el) => {
-                  stripRefs.current[i] = el;
-                }}
-                className="absolute inset-x-0 top-0 flex flex-col items-center will-change-transform"
-                style={{
-                  transform: `translate3d(0, ${initialY}em, 0)`,
-                }}
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
               >
-                {reel.letters.map((letter, idx) => (
-                  <span
-                    key={idx}
-                    className="flex w-full items-center justify-center"
+                <line
+                  x1="3.5"
+                  y1="7.25"
+                  x2="16.5"
+                  y2="7.25"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="3.5"
+                  y1="12.75"
+                  x2="11.25"
+                  y2="12.75"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+
+          {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
+          <div
+            aria-hidden="true"
+            className="watermark-mask pointer-events-none absolute inset-0 z-0 overflow-hidden"
+          >
+            <div
+              ref={watermarkRef}
+              className="absolute inset-[-18%]"
+              style={{
+                opacity: 0,
+                transform: "scale3d(1.16, 1.16, 1)",
+                willChange: "transform, opacity",
+              }}
+            >
+              <svg
+                className="watermark-breathe h-full w-full text-foreground"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <defs>
+                  <pattern
+                    id="futian-watermark-pattern"
+                    width="104"
+                    height="28"
+                    patternUnits="userSpaceOnUse"
+                    patternTransform="rotate(-45)"
+                  >
+                    <text
+                      x="0"
+                      y="20"
+                      fill="currentColor"
+                      fontFamily="var(--font-sans), Arial, Helvetica, sans-serif"
+                      fontWeight="700"
+                      fontSize="18"
+                      letterSpacing="0.16em"
+                    >
+                      FUTIAN
+                    </text>
+                  </pattern>
+                </defs>
+                <rect width="100%" height="100%" fill="url(#futian-watermark-pattern)" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Foreground thick bold FUTIAN rolling text */}
+          <div
+            ref={wordRef}
+            aria-hidden="true"
+            className="relative z-10 flex items-center justify-center font-sans font-black tracking-tight"
+            style={{
+              fontSize: "clamp(2.4rem, 12vw, 7.5rem)",
+              fontWeight: 900,
+              lineHeight: 1,
+              opacity: 0,
+              transform: "scale3d(1, 1, 1)",
+              willChange: "transform, opacity",
+            }}
+          >
+            {REELS.map((reel, i) => {
+              const startProgress = computeReelProgress(START_OFFSET_STEPS - i, reel.steps);
+              const initialY = CENTER_OFFSET_EM - (reel.steps - startProgress) * SLOT_HEIGHT_EM;
+              return (
+                <div
+                  key={reel.index}
+                  ref={(el) => {
+                    slotRefs.current[i] = el;
+                  }}
+                  className="reel-mask relative overflow-hidden will-change-transform"
+                  style={{
+                    width: "0.98em",
+                    height: `${VIEWPORT_HEIGHT_EM}em`,
+                  }}
+                >
+                  <div
+                    ref={(el) => {
+                      stripRefs.current[i] = el;
+                    }}
+                    className="absolute inset-x-0 top-0 flex flex-col items-center will-change-transform"
                     style={{
-                      height: `${SLOT_HEIGHT_EM}em`,
+                      transform: `translate3d(0, ${initialY}em, 0)`,
                     }}
                   >
-                    {letter}
-                  </span>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </main>
+                    {reel.letters.map((letter, idx) => (
+                      <span
+                        key={idx}
+                        className="flex w-full items-center justify-center"
+                        style={{
+                          height: `${SLOT_HEIGHT_EM}em`,
+                        }}
+                      >
+                        {letter}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
