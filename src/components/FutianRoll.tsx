@@ -1138,6 +1138,20 @@ export default function FutianRoll() {
                       stopListening();
                     }
                   }}
+                  onMouseMove={(e) => {
+                    const ta = e.currentTarget;
+                    if (ta.scrollHeight <= ta.clientHeight) {
+                      if (ta.style.cursor) ta.style.cursor = "";
+                      return;
+                    }
+                    const rect = ta.getBoundingClientRect();
+                    const sbWidth = Math.max(ta.offsetWidth - ta.clientWidth, 10);
+                    ta.style.cursor =
+                      e.clientX >= rect.right - sbWidth ? "default" : "text";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.cursor = "";
+                  }}
                   onFocus={() => {
                     if (programmaticFocusRef.current) return;
                     if (isListeningRef.current) {
