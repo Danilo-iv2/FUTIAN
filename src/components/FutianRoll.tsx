@@ -20,6 +20,213 @@ const EASE_OUT_STEPS = 1.8;
 
 type NavTab = "chat" | "library" | "update" | "map";
 const NAV_TABS: NavTab[] = ["chat", "library", "update", "map"];
+const VOICE_SILENCE_TIMEOUT_MS = 15_000;
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionResultListLike {
+  length: number;
+  [index: number]: SpeechRecognitionResultLike;
+}
+
+interface SpeechRecognitionEventLike extends Event {
+  resultIndex: number;
+  results: SpeechRecognitionResultListLike;
+}
+
+interface SpeechRecognitionErrorEventLike extends Event {
+  error: string;
+}
+
+interface SpeechRecognitionLike extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onsoundstart: ((ev: Event) => void) | null;
+  onspeechstart: ((ev: Event) => void) | null;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: ((ev: Event) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtorLike = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtorLike | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtorLike;
+    webkitSpeechRecognition?: SpeechRecognitionCtorLike;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+function joinTranscript(base: string, addition: string): string {
+  const cleanAdd = addition.trim();
+  if (!cleanAdd) return base;
+  if (!base) return cleanAdd;
+  if (/\s$/.test(base) || /^[.,!?;:)\]]/.test(cleanAdd)) {
+    return `${base}${cleanAdd}`;
+  }
+  return `${base} ${cleanAdd}`;
+}
+
+function VoiceWave({
+  analyserRef,
+  speechBoostRef,
+}: {
+  analyserRef: React.MutableRefObject<AnalyserNode | null>;
+  speechBoostRef: React.MutableRefObject<number>;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+    let width = 0;
+    let height = 0;
+    let phase = 0;
+    let smoothedAmp = 0.14;
+    let timeData: Uint8Array<ArrayBuffer> | null = null;
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resize();
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    ro?.observe(canvas);
+
+    const draw = () => {
+      const analyser = analyserRef.current;
+      let micLevel = 0;
+
+      if (analyser) {
+        if (!timeData || timeData.length !== analyser.fftSize) {
+          timeData = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+        }
+        analyser.getByteTimeDomainData(timeData);
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const v = (timeData[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        micLevel = Math.min(1, rms * 5.2);
+      }
+
+      // Decay speech-event boost smoothly so the wave dances vividly on every spoken syllable
+      speechBoostRef.current *= 0.945;
+      if (speechBoostRef.current < 0.005) speechBoostRef.current = 0;
+
+      const activeEnergy = Math.max(micLevel, speechBoostRef.current);
+      const targetAmp = 0.12 + activeEnergy * 0.88;
+      smoothedAmp += (targetAmp - smoothedAmp) * (targetAmp > smoothedAmp ? 0.34 : 0.14);
+
+      phase += 0.09 + smoothedAmp * 0.18;
+
+      ctx.clearRect(0, 0, width, height);
+      const color = window.getComputedStyle(canvas).color || "#1d1d1f";
+      const midY = height / 2;
+      const maxAmp = height * 0.41;
+
+      const strands = [
+        { opacity: 0.85, lineWidth: 1.9, freq: 3.2, speed: 1.0, scale: 1.0, shift: 0 },
+        { opacity: 0.38, lineWidth: 1.35, freq: 4.6, speed: 1.38, scale: 0.72, shift: 1.4 },
+        { opacity: 0.18, lineWidth: 1.05, freq: 6.1, speed: 1.75, scale: 0.48, shift: 2.9 },
+      ];
+
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      for (let s = 0; s < strands.length; s++) {
+        const strand = strands[s];
+        ctx.globalAlpha = strand.opacity;
+        ctx.lineWidth = strand.lineWidth;
+        ctx.beginPath();
+
+        const steps = Math.max(40, Math.round(width / 3));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = u * width;
+          // Soft Gaussian-like taper at left and right ends so the wave never looks clipped
+          const envelope = Math.pow(Math.sin(Math.PI * u), 1.65);
+
+          // Sample real mic time-domain jitter when available, blended with organic harmonics
+          let micSample = 0;
+          if (timeData && analyser) {
+            const idx = Math.min(
+              timeData.length - 1,
+              Math.floor(u * (timeData.length - 1))
+            );
+            micSample = ((timeData[idx] - 128) / 128) * 1.9;
+          }
+
+          const harmonic =
+            Math.sin(u * Math.PI * strand.freq + phase * strand.speed + strand.shift) * 0.62 +
+            Math.sin(u * Math.PI * (strand.freq * 1.85) - phase * (strand.speed * 1.25)) * 0.28 +
+            Math.cos(u * Math.PI * (strand.freq * 2.7) + phase * (strand.speed * 1.6)) *
+              0.18 *
+              smoothedAmp;
+
+          const y =
+            midY +
+            envelope *
+              maxAmp *
+              strand.scale *
+              (harmonic * smoothedAmp + micSample * 0.45);
+
+          if (i === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = 1;
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [analyserRef, speechBoostRef]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="block h-9 w-full text-foreground"
+    />
+  );
+}
 
 // Pre-spin lead-in so all 6 reels are already rolling at full speed on frame 0
 const EXTRA_LEAD_STEPS = 5;
@@ -82,8 +289,265 @@ export default function FutianRoll() {
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
-  const [isComposerExpanded, setIsComposerExpanded] = useState(false);
+  const [textExpanded, setTextExpanded] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // Voice dictation & live waveform refs
+  const isListeningRef = useRef(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const speechBoostRef = useRef(0);
+  const silenceTimerRef = useRef<number | null>(null);
+  const restartTimerRef = useRef<number | null>(null);
+  const committedTextRef = useRef("");
+  const interimTextRef = useRef("");
+  const lastEmittedRef = useRef("");
+  const consumedResultIndexRef = useRef(0);
+  const latestResultCountRef = useRef(0);
+  const promptRef = useRef("");
+  promptRef.current = prompt;
+
+  const isComposerExpanded = isListening || textExpanded;
+
+  const clearVoiceTimers = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (restartTimerRef.current !== null) {
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
+
+  const teardownAudioMonitor = useCallback(() => {
+    analyserRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    isListeningRef.current = false;
+    setIsListening(false);
+    clearVoiceTimers();
+    speechBoostRef.current = 0;
+
+    if (interimTextRef.current) {
+      committedTextRef.current = joinTranscript(
+        committedTextRef.current,
+        interimTextRef.current
+      );
+      interimTextRef.current = "";
+    }
+
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      rec.onspeechstart = null;
+      rec.onsoundstart = null;
+      try {
+        rec.stop();
+      } catch {
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    teardownAudioMonitor();
+  }, [clearVoiceTimers, teardownAudioMonitor]);
+
+  const resetSilenceTimer = useCallback(() => {
+    if (silenceTimerRef.current !== null) {
+      window.clearTimeout(silenceTimerRef.current);
+    }
+    silenceTimerRef.current = window.setTimeout(() => {
+      if (isListeningRef.current) {
+        stopListening();
+      }
+    }, VOICE_SILENCE_TIMEOUT_MS);
+  }, [stopListening]);
+
+  const startRecognitionInstance = useCallback(() => {
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor || !isListeningRef.current) return;
+
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const recognition = new SpeechRecognitionCtor();
+    recognition.interimResults = true;
+    // Android Chrome duplicates words with continuous=true; single-utterance + seamless auto-restart avoids it
+    recognition.continuous = !isAndroid;
+    recognition.lang = navigator.language || "en-US";
+
+    consumedResultIndexRef.current = 0;
+    latestResultCountRef.current = 0;
+    recognitionRef.current = recognition;
+
+    recognition.onsoundstart = () => {
+      if (!isListeningRef.current) return;
+      speechBoostRef.current = Math.max(speechBoostRef.current, 0.55);
+    };
+
+    recognition.onspeechstart = () => {
+      if (!isListeningRef.current) return;
+      speechBoostRef.current = 1;
+      resetSilenceTimer();
+    };
+
+    recognition.onresult = (event) => {
+      if (!isListeningRef.current) return;
+      latestResultCountRef.current = event.results.length;
+
+      let interim = "";
+      const startIdx = Math.max(event.resultIndex, consumedResultIndexRef.current);
+
+      for (let i = startIdx; i < event.results.length; i++) {
+        const res = event.results[i];
+        const transcript = res[0]?.transcript ?? "";
+        if (!transcript) continue;
+
+        if (res.isFinal) {
+          committedTextRef.current = joinTranscript(
+            committedTextRef.current,
+            transcript
+          );
+          consumedResultIndexRef.current = i + 1;
+        } else {
+          interim = joinTranscript(interim, transcript);
+        }
+      }
+
+      interimTextRef.current = interim;
+      const combined = joinTranscript(committedTextRef.current, interim);
+
+      if (combined !== lastEmittedRef.current) {
+        lastEmittedRef.current = combined;
+        speechBoostRef.current = 1;
+        resetSilenceTimer();
+      }
+
+      setPrompt(combined);
+      requestAnimationFrame(() => {
+        const ta = textareaRef.current;
+        if (ta) {
+          ta.scrollTop = ta.scrollHeight;
+        }
+      });
+    };
+
+    recognition.onerror = (event) => {
+      if (!isListeningRef.current) return;
+      if (
+        event.error === "not-allowed" ||
+        event.error === "service-not-allowed" ||
+        event.error === "audio-capture"
+      ) {
+        stopListening();
+      }
+    };
+
+    recognition.onend = () => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+
+      // Commit any partial text before restarting so nothing vanishes on pause
+      if (interimTextRef.current) {
+        committedTextRef.current = joinTranscript(
+          committedTextRef.current,
+          interimTextRef.current
+        );
+        interimTextRef.current = "";
+      }
+
+      if (isListeningRef.current) {
+        restartTimerRef.current = window.setTimeout(() => {
+          restartTimerRef.current = null;
+          if (isListeningRef.current) {
+            startRecognitionInstance();
+          }
+        }, 120);
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      stopListening();
+    }
+  }, [resetSilenceTimer, stopListening]);
+
+  const startListening = useCallback(() => {
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor) return;
+
+    committedTextRef.current = promptRef.current;
+    interimTextRef.current = "";
+    lastEmittedRef.current = promptRef.current;
+    isListeningRef.current = true;
+    setIsListening(true);
+    resetSilenceTimer();
+    startRecognitionInstance();
+
+    // On non-Android devices, also tap the live mic stream for real-time audio-level wave reactivity
+    // (skipped on Android so Chrome's AudioRecord never contends with Android's system SpeechRecognizer)
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    if (!isAndroid && navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          if (!isListeningRef.current) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          mediaStreamRef.current = stream;
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.72;
+          source.connect(analyser);
+          analyserRef.current = analyser;
+        })
+        .catch(() => {
+          // SpeechRecognition still works and drives the wave via speech events
+        });
+    }
+  }, [resetSilenceTimer, startRecognitionInstance]);
+
+  const toggleVoiceInput = useCallback(() => {
+    if (isListeningRef.current) {
+      stopListening();
+    } else {
+      startListening();
+    }
+  }, [startListening, stopListening]);
+
+  // Ensure microphone & speech recognition stop cleanly on unmount
+  useEffect(() => {
+    return () => {
+      stopListening();
+    };
+  }, [stopListening]);
 
   // Fade ONLY the portion of the foreground "FUTIAN" word covered by the chat input bubble
   // so covered pixels match the faint watermark while uncovered pixels stay bold & solid.
@@ -127,7 +591,7 @@ export default function FutianRoll() {
     if (!ta || !form) return;
 
     if (!prompt) {
-      setIsComposerExpanded(false);
+      setTextExpanded(false);
       ta.style.height = "auto";
       ta.scrollLeft = 0;
       syncWordOverlapMask();
@@ -147,19 +611,19 @@ export default function FutianRoll() {
         ctx.font = `${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
         const textWidth = ctx.measureText(prompt).width;
         // Small hysteresis (14px) prevents flickering right at the boundary
-        const threshold = isComposerExpanded ? singleLineLimit - 14 : singleLineLimit;
+        const threshold = textExpanded ? singleLineLimit - 14 : singleLineLimit;
         shouldExpand = textWidth >= threshold;
       }
     }
 
-    setIsComposerExpanded(shouldExpand);
+    setTextExpanded(shouldExpand);
 
     // Auto-grow height up to ~6 lines (144px), then scroll vertically only
     ta.scrollLeft = 0;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
     syncWordOverlapMask();
-  }, [prompt, isComposerExpanded, syncWordOverlapMask]);
+  }, [prompt, textExpanded, isListening, syncWordOverlapMask]);
 
   // Keep overlap mask synced whenever the chat bubble or viewport resizes
   useEffect(() => {
@@ -527,13 +991,17 @@ export default function FutianRoll() {
                 pointerEvents: "none",
               }}
             >
-              {/* Liquid Glass chat input bar (expands cleanly before text hits the mic button) */}
+              {/* Liquid Glass chat input bar (expands cleanly before text hits the mic button or when voice mic is active) */}
               <form
                 ref={formRef}
                 autoComplete="off"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!prompt.trim()) return;
+                  if (isListeningRef.current) stopListening();
+                  committedTextRef.current = "";
+                  interimTextRef.current = "";
+                  lastEmittedRef.current = "";
                   setPrompt("");
                 }}
                 className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden pb-1.5 pl-4 pr-1.5 transition-[border-radius,padding] duration-200 ${
@@ -547,15 +1015,28 @@ export default function FutianRoll() {
                   rows={1}
                   wrap="soft"
                   value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setPrompt(nextVal);
+                    if (isListeningRef.current) {
+                      committedTextRef.current = nextVal;
+                      interimTextRef.current = "";
+                      lastEmittedRef.current = nextVal;
+                      consumedResultIndexRef.current = latestResultCountRef.current;
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       if (!prompt.trim()) return;
+                      if (isListeningRef.current) stopListening();
+                      committedTextRef.current = "";
+                      interimTextRef.current = "";
+                      lastEmittedRef.current = "";
                       setPrompt("");
                     }
                   }}
-                  placeholder="Ask FUTIAN"
+                  placeholder={isListening ? "Listening..." : "Ask FUTIAN"}
                   aria-label="Ask FUTIAN"
                   autoComplete="off"
                   autoCorrect="on"
@@ -571,52 +1052,80 @@ export default function FutianRoll() {
                 />
 
                 <div
-                  className={`flex shrink-0 items-center gap-2 ${
-                    isComposerExpanded ? "w-full justify-end" : ""
+                  className={`flex items-center gap-2 ${
+                    isComposerExpanded ? "w-full justify-between" : "shrink-0"
                   }`}
                 >
-                  <button
-                    type="button"
-                    aria-label="Voice input"
-                    className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
-                  >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.9"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect x="9" y="3" width="6" height="11" rx="3" />
-                      <path d="M5 11a7 7 0 0 0 14 0" />
-                      <path d="M12 18v3" />
-                    </svg>
-                  </button>
+                  {isComposerExpanded && (
+                    <div className="flex h-10 min-w-0 flex-1 items-center pr-1">
+                      {isListening && (
+                        <VoiceWave
+                          analyserRef={analyserRef}
+                          speechBoostRef={speechBoostRef}
+                        />
+                      )}
+                    </div>
+                  )}
 
-                  <button
-                    type="submit"
-                    aria-label="Send message"
-                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
-                  >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleVoiceInput}
+                      aria-label={isListening ? "Pause voice input" : "Voice input"}
+                      aria-pressed={isListening}
+                      className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
                     >
-                      <path d="M12 19V5" />
-                      <path d="m5 12 7-7 7 7" />
-                    </svg>
-                  </button>
+                      {isListening ? (
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <rect x="6" y="4.5" width="4.2" height="15" rx="1.6" />
+                          <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6" />
+                        </svg>
+                      ) : (
+                        <svg
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="9" y="3" width="6" height="11" rx="3" />
+                          <path d="M5 11a7 7 0 0 0 14 0" />
+                          <path d="M12 18v3" />
+                        </svg>
+                      )}
+                    </button>
+
+                    <button
+                      type="submit"
+                      aria-label="Send message"
+                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
+                    >
+                      <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 19V5" />
+                        <path d="m5 12 7-7 7 7" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </form>
 
