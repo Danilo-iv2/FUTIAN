@@ -77,6 +77,32 @@ export default function FutianRoll() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [prompt, setPrompt] = useState("");
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // Keep layout auto-fitted to the visual viewport when the mobile keyboard opens/closes
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let maxHeight = window.innerHeight;
+    const syncViewport = () => {
+      if (vv.height > maxHeight) maxHeight = vv.height;
+      document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+      document.documentElement.style.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
+      const isKb = maxHeight - vv.height > 140;
+      setKeyboardOpen(isKb);
+    };
+
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+      document.documentElement.style.removeProperty("--vvh");
+      document.documentElement.style.removeProperty("--vvt");
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -376,7 +402,9 @@ export default function FutianRoll() {
               ref={bottomDockRef}
               className="absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-[540px] flex-col gap-3 px-4"
               style={{
-                paddingBottom: "max(0.85rem, env(safe-area-inset-bottom))",
+                paddingBottom: keyboardOpen
+                  ? "0.65rem"
+                  : "max(0.85rem, env(safe-area-inset-bottom))",
                 pointerEvents: "none",
               }}
             >
@@ -395,7 +423,7 @@ export default function FutianRoll() {
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ask FUTIAN"
                   aria-label="Ask FUTIAN"
-                  className="min-w-0 flex-1 bg-transparent text-[15px] font-normal text-foreground outline-none placeholder:text-foreground/45"
+                  className="min-w-0 flex-1 bg-transparent text-[16px] font-normal text-foreground outline-none placeholder:text-foreground/45"
                 />
 
                 <button
@@ -442,11 +470,12 @@ export default function FutianRoll() {
                 </button>
               </form>
 
-              {/* 4 Bottom Menu Buttons: Chat, Library, Update, Map */}
-              <nav
-                aria-label="Primary navigation"
-                className="grid grid-cols-4 items-center gap-1"
-              >
+              {/* 4 Bottom Menu Buttons: Chat, Library, Update, Map (tuck away when keyboard is open) */}
+              {!keyboardOpen && (
+                <nav
+                  aria-label="Primary navigation"
+                  className="grid grid-cols-4 items-center gap-1"
+                >
                 {/* Chat (two overlapping speech bubbles matching reference) */}
                 <button
                   type="button"
@@ -603,6 +632,7 @@ export default function FutianRoll() {
                   </span>
                 </button>
               </nav>
+              )}
             </div>
           </div>
 
