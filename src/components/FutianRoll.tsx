@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 
 const TARGET_WORD = "FUTIAN";
 const A_CODE = "A".charCodeAt(0);
@@ -66,9 +67,20 @@ export default function FutianRoll() {
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const wordRef = useRef<HTMLDivElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
-  const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const [glass, setGlass] = useState<LiquidGlassMaps | null>(null);
+  const [refract, setRefract] = useState(false);
+
+  useEffect(() => {
+    setGlass(generateLiquidGlassMaps(48, 14, 38));
+    // SVG-filter backdrop refraction is supported by Chromium engines only
+    const nav = navigator as Navigator & { userAgentData?: { brands: { brand: string }[] } };
+    const chromium =
+      nav.userAgentData?.brands?.some((b) => b.brand === "Chromium") ??
+      (/Chrome\//.test(nav.userAgent) && !/CriOS/.test(nav.userAgent));
+    setRefract(Boolean(chromium));
+  }, []);
 
   const clearScheduled = useCallback(() => {
     if (rafRef.current !== null) {
@@ -121,8 +133,8 @@ export default function FutianRoll() {
       wordRef.current.style.transform = `scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
     }
 
-    const wmScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
-    const planeScale = `scale3d(${wmScale.toFixed(5)}, ${wmScale.toFixed(5)}, 1)`;
+    const watermarkScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
+    const planeScale = `scale3d(${watermarkScale.toFixed(5)}, ${watermarkScale.toFixed(5)}, 1)`;
     const planeOpacity = easedZoom.toFixed(4);
 
     if (watermarkRef.current) {
@@ -130,13 +142,21 @@ export default function FutianRoll() {
       watermarkRef.current.style.transform = planeScale;
     }
 
-    if (uiLayerRef.current) {
-      uiLayerRef.current.style.opacity = planeOpacity;
-      uiLayerRef.current.style.transform = rawZoom >= 1 ? "" : planeScale;
-    }
-
-    if (menuButtonRef.current) {
-      menuButtonRef.current.style.pointerEvents = rawZoom >= 1 ? "auto" : "none";
+    // The glass button must NOT live inside an animated/opacity layer (that would make it a
+    // backdrop root and it could no longer see the watermark). It gets the identical zoom + fade
+    // directly on itself, scaled around the viewport centre so it matches the watermark exactly.
+    const btn = menuButtonRef.current;
+    if (btn) {
+      if (rawZoom >= 1) {
+        btn.style.opacity = "";
+        btn.style.transform = "";
+        btn.style.willChange = "auto";
+        btn.style.pointerEvents = "auto";
+      } else {
+        btn.style.opacity = planeOpacity;
+        btn.style.transform = planeScale;
+        btn.style.pointerEvents = "none";
+      }
     }
 
     return allDone && rawZoom >= 1;
@@ -144,6 +164,12 @@ export default function FutianRoll() {
 
   const startAnimation = useCallback(() => {
     clearScheduled();
+
+    // Scale the button around the viewport centre (same origin as the watermark plane)
+    const btn = menuButtonRef.current;
+    if (btn) {
+      btn.style.transformOrigin = `${window.innerWidth / 2 - btn.offsetLeft}px ${window.innerHeight / 2 - btn.offsetTop}px`;
+    }
 
     // Start immediately already mid-spin
     applyFrame(START_OFFSET_STEPS);
@@ -174,7 +200,7 @@ export default function FutianRoll() {
       aria-label="FUTIAN"
       className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground"
     >
-      {/* Hidden SVG refraction filter for Apple Liquid Glass optical distortion */}
+      {/* Glass refraction filter: Snell's-law displacement through a convex squircle bezel, blur 1.0 */}
       <svg
         aria-hidden="true"
         className="pointer-events-none fixed h-0 w-0"
@@ -183,82 +209,95 @@ export default function FutianRoll() {
         <defs>
           <filter
             id="liquid-glass-refract"
-            x="-20%"
-            y="-20%"
-            width="140%"
-            height="140%"
+            filterUnits="userSpaceOnUse"
+            primitiveUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width="48"
+            height="48"
             colorInterpolationFilters="sRGB"
           >
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.025 0.025"
-              numOctaves="2"
-              seed="7"
-              result="noise"
-            />
-            <feGaussianBlur in="noise" stdDeviation="3" result="softNoise" />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="softNoise"
-              scale="18"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
+            <feGaussianBlur in="SourceGraphic" stdDeviation="1" result="soft" />
+            {glass && (
+              <>
+                <feImage
+                  href={glass.displacementUrl}
+                  x="0"
+                  y="0"
+                  width="48"
+                  height="48"
+                  preserveAspectRatio="none"
+                  result="map"
+                />
+                <feDisplacementMap
+                  in="soft"
+                  in2="map"
+                  scale={glass.scale}
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                />
+              </>
+            )}
           </filter>
         </defs>
       </svg>
 
-      {/* Full-screen UI plane locked to the exact same zoom-out & fade as the watermark */}
-      <div
-        ref={uiLayerRef}
-        className="pointer-events-none fixed inset-0 z-20"
+      {/* Top-left Liquid Glass menu button (sits directly over the watermark so it can bend it) */}
+      <button
+        ref={menuButtonRef}
+        type="button"
+        aria-label="Open menu"
+        className="liquid-glass-orb fixed z-20 flex h-12 w-12 cursor-pointer items-center justify-center overflow-hidden rounded-full text-foreground transition-[scale] duration-150 active:scale-95"
         style={{
+          top: "max(1rem, env(safe-area-inset-top))",
+          left: "max(1rem, env(safe-area-inset-left))",
           opacity: 0,
           transform: "scale3d(1.16, 1.16, 1)",
           willChange: "transform, opacity",
+          pointerEvents: "none",
+          WebkitBackdropFilter: "blur(1px)",
+          backdropFilter: glass && refract ? "url(#liquid-glass-refract)" : "blur(1px)",
         }}
       >
-        <button
-          ref={menuButtonRef}
-          type="button"
-          aria-label="Open menu"
-          className="liquid-glass-orb flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
-          style={{
-            position: "absolute",
-            top: "max(1rem, env(safe-area-inset-top))",
-            left: "max(1rem, env(safe-area-inset-left))",
-            pointerEvents: "none",
-          }}
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
+        {glass && (
+          <span
             aria-hidden="true"
-          >
-            <line
-              x1="3.5"
-              y1="7.25"
-              x2="16.5"
-              y2="7.25"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-            <line
-              x1="3.5"
-              y1="12.75"
-              x2="11.25"
-              y2="12.75"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-      </div>
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              backgroundImage: `url(${glass.rimUrl})`,
+              backgroundSize: "100% 100%",
+            }}
+          />
+        )}
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="relative"
+        >
+          <line
+            x1="3.5"
+            y1="7.25"
+            x2="16.5"
+            y2="7.25"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+          <line
+            x1="3.5"
+            y1="12.75"
+            x2="11.25"
+            y2="12.75"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
       {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
       <div
         aria-hidden="true"
