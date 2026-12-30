@@ -20,6 +20,16 @@ const EASE_OUT_STEPS = 1.8;
 
 type NavTab = "chat" | "library" | "update" | "map";
 const NAV_TABS: NavTab[] = ["chat", "library", "update", "map"];
+type SideMenuId =
+  | "search"
+  | "portal"
+  | "site"
+  | "library"
+  | "update"
+  | "map"
+  | "chat-history"
+  | "settings"
+  | "auth";
 const VOICE_SILENCE_TIMEOUT_MS = 7_500;
 
 interface SpeechRecognitionAlternativeLike {
@@ -341,6 +351,7 @@ export default function FutianRoll() {
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuClosing, setMenuClosing] = useState(false);
+  const [activeMenuItem, setActiveMenuItem] = useState<SideMenuId | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
@@ -1004,6 +1015,16 @@ export default function FutianRoll() {
     });
   }, []);
 
+  const handleSelectMenuItem = useCallback(
+    (id: SideMenuId) => {
+      setActiveMenuItem(id);
+      if (id === "library" || id === "update" || id === "map") {
+        handleSelectTab(id);
+      }
+    },
+    [handleSelectTab]
+  );
+
   const toggleMenu = useCallback(() => {
     setMenuOpen((prev) => {
       setMenuClosing(prev);
@@ -1238,8 +1259,282 @@ export default function FutianRoll() {
       <aside
         aria-label="Menu"
         aria-hidden={!menuOpen}
-        className="absolute inset-0 z-0"
-      />
+        className={`absolute inset-y-0 left-0 z-0 menu-panel flex flex-col overflow-hidden ${
+          menuOpen ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+        style={{
+          paddingTop: "max(1.25rem, env(safe-area-inset-top))",
+          paddingBottom: "max(1.15rem, env(safe-area-inset-bottom))",
+          paddingLeft: "max(0.85rem, env(safe-area-inset-left))",
+          paddingRight: "0.85rem",
+        }}
+      >
+        <nav
+          aria-label="Side panel menu"
+          className="composer-scroll flex h-full w-full flex-col gap-1.5 overflow-y-auto pr-0.5"
+        >
+          {(
+            [
+              {
+                id: "search" as SideMenuId,
+                label: "Search",
+                variant: "search",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                ),
+              },
+              {
+                id: "portal" as SideMenuId,
+                label: "Portal",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 20V11a7 7 0 0 1 14 0v9" />
+                    <path d="M9 20v-7a3 3 0 0 1 6 0v7" />
+                    <path d="M3 20h18" />
+                  </svg>
+                ),
+              },
+              {
+                id: "site" as SideMenuId,
+                label: "Site",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M3.6 9h16.8" />
+                    <path d="M3.6 15h16.8" />
+                    <path d="M12 3a13.5 13.5 0 0 1 0 18" />
+                    <path d="M12 3a13.5 13.5 0 0 0 0 18" />
+                  </svg>
+                ),
+              },
+              {
+                id: "library" as SideMenuId,
+                label: "Library",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                    <path d="M8 7h6" />
+                    <path d="M8 11h8" />
+                  </svg>
+                ),
+              },
+              {
+                id: "update" as SideMenuId,
+                label: "Update",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
+                ),
+              },
+              {
+                id: "map" as SideMenuId,
+                label: "Map",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+                    <line x1="9" y1="3" x2="9" y2="18" />
+                    <line x1="15" y1="6" x2="15" y2="21" />
+                  </svg>
+                ),
+              },
+              {
+                id: "chat-history" as SideMenuId,
+                label: "Chat History",
+                variant: "default",
+                icon: (
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                ),
+              },
+            ] as const
+          ).map((item, idx) => {
+            const isSelected = activeMenuItem === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                tabIndex={menuOpen ? 0 : -1}
+                onClick={() => handleSelectMenuItem(item.id)}
+                aria-current={isSelected ? "page" : undefined}
+                className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
+                  item.variant === "search"
+                    ? "menu-item-search mb-2 text-foreground/85"
+                    : isSelected
+                      ? "is-active text-foreground"
+                      : "text-foreground/78 hover:text-foreground"
+                }`}
+                style={
+                  {
+                    opacity: menuOpen ? 1 : 0,
+                    transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
+                    "--reveal-delay": menuOpen ? `${40 + idx * 24}ms` : "0ms",
+                  } as React.CSSProperties
+                }
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center opacity-85">
+                  {item.icon}
+                </span>
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="mt-auto flex flex-col gap-1.5 border-t border-border-subtle pt-3">
+            <button
+              type="button"
+              tabIndex={menuOpen ? 0 : -1}
+              onClick={() => handleSelectMenuItem("settings")}
+              aria-current={activeMenuItem === "settings" ? "page" : undefined}
+              className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
+                activeMenuItem === "settings"
+                  ? "is-active text-foreground"
+                  : "text-foreground/78 hover:text-foreground"
+              }`}
+              style={
+                {
+                  opacity: menuOpen ? 1 : 0,
+                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
+                  "--reveal-delay": menuOpen ? "210ms" : "0ms",
+                } as React.CSSProperties
+              }
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center opacity-85">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 .99 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              </span>
+              <span className="truncate">Settings and More</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={menuOpen ? 0 : -1}
+              onClick={() => handleSelectMenuItem("auth")}
+              aria-current={activeMenuItem === "auth" ? "page" : undefined}
+              className="menu-item-btn menu-item-auth flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight text-foreground active:scale-[0.98]"
+              style={
+                {
+                  opacity: menuOpen ? 1 : 0,
+                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
+                  "--reveal-delay": menuOpen ? "235ms" : "0ms",
+                } as React.CSSProperties
+              }
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center opacity-90">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M5 20a7 7 0 0 1 14 0" />
+                </svg>
+              </span>
+              <span className="truncate">Login or Sign Up</span>
+            </button>
+          </div>
+        </nav>
+      </aside>
 
       {/* Main page container sitting on top; slides right & tilts in 3D when open */}
       <main
