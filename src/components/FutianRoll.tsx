@@ -18,6 +18,8 @@ const SLOT_KERN_SHIFT_EM = [0.48, 0.34, 0.2, -0.06, -0.34, -0.48];
 const STEPS_PER_SECOND = 11;
 const EASE_OUT_STEPS = 1.8;
 
+type NavTab = "chat" | "library" | "update" | "map";
+
 // Pre-spin lead-in so all 6 reels are already rolling at full speed on frame 0
 const EXTRA_LEAD_STEPS = 5;
 const START_OFFSET_STEPS = 5.5;
@@ -69,9 +71,12 @@ export default function FutianRoll() {
   const watermarkRef = useRef<HTMLDivElement | null>(null);
   const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<NavTab>("chat");
+  const [prompt, setPrompt] = useState("");
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -163,6 +168,10 @@ export default function FutianRoll() {
 
     if (menuButtonRef.current) {
       menuButtonRef.current.style.pointerEvents = rawZoom >= 1 ? "auto" : "none";
+    }
+
+    if (bottomDockRef.current) {
+      bottomDockRef.current.style.pointerEvents = rawZoom >= 1 ? "auto" : "none";
     }
 
     return allDone && rawZoom >= 1;
@@ -361,6 +370,245 @@ export default function FutianRoll() {
                 />
               </svg>
             </button>
+
+            {/* Bottom Liquid Glass chat input + 4 menu buttons (Chat, Library, Update, Map) */}
+            <div
+              ref={bottomDockRef}
+              className="absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-[540px] flex-col gap-3 px-4"
+              style={{
+                paddingBottom: "max(0.85rem, env(safe-area-inset-bottom))",
+                pointerEvents: "none",
+              }}
+            >
+              {/* Liquid Glass chat input bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!prompt.trim()) return;
+                  setPrompt("");
+                }}
+                className="liquid-glass-pill flex items-center gap-2 rounded-full p-1.5"
+              >
+                <button
+                  type="button"
+                  aria-label="Add attachment"
+                  className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
+                >
+                  <svg
+                    width="19"
+                    height="19"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14" />
+                    <path d="M5 12h14" />
+                  </svg>
+                </button>
+
+                <input
+                  type="text"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Ask FUTIAN"
+                  aria-label="Ask FUTIAN"
+                  className="min-w-0 flex-1 bg-transparent px-1.5 text-[15px] font-normal text-foreground outline-none placeholder:text-foreground/45"
+                />
+
+                <button
+                  type="button"
+                  aria-label="Voice input"
+                  className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0" />
+                    <path d="M12 18v3" />
+                  </svg>
+                </button>
+
+                <button
+                  type="submit"
+                  aria-label={prompt.trim() ? "Send message" : "Start live voice"}
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
+                >
+                  {prompt.trim() ? (
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 19V5" />
+                      <path d="m5 12 7-7 7 7" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5 10v4" />
+                      <path d="M9 7v10" />
+                      <path d="M13 5v14" />
+                      <path d="M17 8v8" />
+                      <path d="M21 11v2" />
+                    </svg>
+                  )}
+                </button>
+              </form>
+
+              {/* 4 Bottom Menu Buttons: Chat, Library, Update, Map */}
+              <nav
+                aria-label="Primary navigation"
+                className="grid grid-cols-4 items-center gap-1"
+              >
+                {/* Chat */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("chat")}
+                  aria-current={activeTab === "chat" ? "page" : undefined}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-all duration-200 active:scale-95 ${
+                    activeTab === "chat"
+                      ? "liquid-glass-tab-active text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill={activeTab === "chat" ? "currentColor" : "none"}
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Chat
+                  </span>
+                </button>
+
+                {/* Library */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("library")}
+                  aria-current={activeTab === "library" ? "page" : undefined}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-all duration-200 active:scale-95 ${
+                    activeTab === "library"
+                      ? "liquid-glass-tab-active text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={activeTab === "library" ? "2.1" : "1.8"}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                    <path d="M8 7h6" />
+                    <path d="M8 11h8" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Library
+                  </span>
+                </button>
+
+                {/* Update */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("update")}
+                  aria-current={activeTab === "update" ? "page" : undefined}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-all duration-200 active:scale-95 ${
+                    activeTab === "update"
+                      ? "liquid-glass-tab-active text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill={activeTab === "update" ? "currentColor" : "none"}
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Update
+                  </span>
+                </button>
+
+                {/* Map */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("map")}
+                  aria-current={activeTab === "map" ? "page" : undefined}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-all duration-200 active:scale-95 ${
+                    activeTab === "map"
+                      ? "liquid-glass-tab-active text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={activeTab === "map" ? "2.1" : "1.8"}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+                    <line x1="9" y1="3" x2="9" y2="18" />
+                    <line x1="15" y1="6" x2="15" y2="21" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Map
+                  </span>
+                </button>
+              </nav>
+            </div>
           </div>
 
           {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
