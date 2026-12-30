@@ -1896,7 +1896,7 @@ export default function FutianRoll() {
                   right: "max(1rem, env(safe-area-inset-right))",
                 }}
               >
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-[3px]">
                   {/* Left half of capsule: New Chat */}
                   <button
                     type="button"
@@ -1905,7 +1905,7 @@ export default function FutianRoll() {
                       startNewChat();
                       handleSelectTab("chat");
                     }}
-                    className="liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center rounded-l-full rounded-r-[6px] text-foreground transition-[border-radius,transform,background-color] duration-250 ease-out active:scale-95"
+                    className="liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center rounded-l-full rounded-r-[4px] text-foreground transition-[border-radius,transform,background-color] duration-250 ease-out active:scale-95"
                   >
                     <svg
                       width="19"
@@ -1933,7 +1933,7 @@ export default function FutianRoll() {
                     className={`liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center text-foreground transition-[border-radius,transform,background-color,border-color] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                       chatMenuOpen
                         ? "is-active rounded-[14px]"
-                        : "rounded-l-[6px] rounded-r-[24px]"
+                        : "rounded-l-[4px] rounded-r-[24px]"
                     }`}
                   >
                     <svg
