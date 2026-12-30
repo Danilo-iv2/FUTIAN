@@ -73,13 +73,54 @@ export default function FutianRoll() {
   const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
+  const [isComposerExpanded, setIsComposerExpanded] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  // Expand chat input into a 2-row auto-growing card before text reaches the mic button,
+  // and auto-grow textarea height smoothly across multiple lines without losing focus.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    const form = formRef.current;
+    if (!ta || !form) return;
+
+    if (!prompt) {
+      setIsComposerExpanded(false);
+      ta.style.height = "auto";
+      return;
+    }
+
+    const formWidth = form.clientWidth;
+    // Available width on the single-line pill before hitting the mic + send buttons
+    const singleLineLimit = Math.max(120, formWidth - 132);
+
+    let shouldExpand = prompt.includes("\n");
+    if (!shouldExpand) {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const computed = window.getComputedStyle(ta);
+        ctx.font = `${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
+        const textWidth = ctx.measureText(prompt).width;
+        // Small hysteresis (14px) prevents flickering right at the boundary
+        const threshold = isComposerExpanded ? singleLineLimit - 14 : singleLineLimit;
+        shouldExpand = textWidth >= threshold;
+      }
+    }
+
+    setIsComposerExpanded(shouldExpand);
+
+    // Auto-grow height up to ~6 lines (144px), then scroll smoothly
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
+  }, [prompt, isComposerExpanded]);
 
   const handleSelectTab = useCallback(
     (next: NavTab) => {
@@ -426,17 +467,23 @@ export default function FutianRoll() {
                 pointerEvents: "none",
               }}
             >
-              {/* Liquid Glass chat input bar */}
+              {/* Liquid Glass chat input bar (expands cleanly before text hits the mic button) */}
               <form
+                ref={formRef}
                 autoComplete="off"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!prompt.trim()) return;
                   setPrompt("");
                 }}
-                className="liquid-glass-pill flex items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5"
+                className={`liquid-glass-pill flex transition-[border-radius,padding] duration-200 ${
+                  isComposerExpanded
+                    ? "flex-col items-stretch gap-2 rounded-[26px] px-4 pb-2 pt-3"
+                    : "flex-row items-center gap-2 rounded-[28px] py-1.5 pl-4 pr-1.5"
+                }`}
               >
                 <textarea
+                  ref={textareaRef}
                   rows={1}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -457,51 +504,59 @@ export default function FutianRoll() {
                   data-lpignore="true"
                   data-1p-ignore="true"
                   data-form-type="other"
-                  className="max-h-24 min-w-0 flex-1 resize-none overflow-hidden bg-transparent py-2 text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45"
+                  className={`max-h-36 min-w-0 resize-none overflow-y-auto bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
+                    isComposerExpanded ? "w-full py-0.5" : "flex-1 py-2"
+                  }`}
                 />
 
-                <button
-                  type="button"
-                  aria-label="Voice input"
-                  className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
+                <div
+                  className={`flex shrink-0 items-center gap-2 ${
+                    isComposerExpanded ? "w-full justify-end" : ""
+                  }`}
                 >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+                  <button
+                    type="button"
+                    aria-label="Voice input"
+                    className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
                   >
-                    <rect x="9" y="3" width="6" height="11" rx="3" />
-                    <path d="M5 11a7 7 0 0 0 14 0" />
-                    <path d="M12 18v3" />
-                  </svg>
-                </button>
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="3" width="6" height="11" rx="3" />
+                      <path d="M5 11a7 7 0 0 0 14 0" />
+                      <path d="M12 18v3" />
+                    </svg>
+                  </button>
 
-                <button
-                  type="submit"
-                  aria-label="Send message"
-                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+                  <button
+                    type="submit"
+                    aria-label="Send message"
+                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
                   >
-                    <path d="M12 19V5" />
-                    <path d="m5 12 7-7 7 7" />
-                  </svg>
-                </button>
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 19V5" />
+                      <path d="m5 12 7-7 7 7" />
+                    </svg>
+                  </button>
+                </div>
               </form>
 
               {/* 4 Bottom Menu Buttons: Chat, Library, Update, Map (tuck away when keyboard is open) */}
