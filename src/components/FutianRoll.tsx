@@ -81,6 +81,32 @@ function joinTranscript(base: string, addition: string): string {
   return `${base} ${cleanAdd}`;
 }
 
+function mergeSpeechChunk(existing: string, incoming: string): string {
+  const cleanIn = incoming.trim();
+  if (!cleanIn) return existing;
+  if (!existing) return cleanIn;
+
+  const exLower = existing.toLowerCase();
+  const inLower = cleanIn.toLowerCase();
+
+  // Guard against Android Chrome continuous=true cumulative repetition ("hello" -> "hello world")
+  if (
+    inLower === exLower ||
+    inLower.startsWith(`${exLower} `) ||
+    inLower.startsWith(`${exLower},`) ||
+    inLower.startsWith(`${exLower}.`)
+  ) {
+    return cleanIn;
+  }
+
+  // Guard against repeated multi-word final chunks at the tail
+  if (exLower.endsWith(` ${inLower}`) && cleanIn.split(/\s+/).length >= 2) {
+    return existing;
+  }
+
+  return joinTranscript(existing, cleanIn);
+}
+
 function composeAroundCursor(
   before: string,
   spoken: string,
@@ -327,10 +353,9 @@ export default function FutianRoll() {
   const beforeCursorRef = useRef("");
   const afterCursorRef = useRef("");
   const dictatedFinalRef = useRef("");
+  const sessionFinalRef = useRef("");
   const interimTextRef = useRef("");
   const lastEmittedRef = useRef("");
-  const consumedResultIndexRef = useRef(0);
-  const latestResultCountRef = useRef(0);
   const cursorPosRef = useRef<{ start: number; end: number } | null>(null);
   const pendingVoiceCaretRef = useRef<number | null>(null);
   const programmaticFocusRef = useRef(false);
@@ -403,11 +428,16 @@ export default function FutianRoll() {
       ta.inputMode = "text";
     }
 
-    if (interimTextRef.current) {
-      dictatedFinalRef.current = joinTranscript(
+    const pendingSegment = joinTranscript(
+      sessionFinalRef.current,
+      interimTextRef.current
+    );
+    if (pendingSegment) {
+      dictatedFinalRef.current = mergeSpeechChunk(
         dictatedFinalRef.current,
-        interimTextRef.current
+        pendingSegment
       );
+      sessionFinalRef.current = "";
       interimTextRef.current = "";
     }
 
@@ -448,15 +478,14 @@ export default function FutianRoll() {
     const SpeechRecognitionCtor = getSpeechRecognitionCtor();
     if (!SpeechRecognitionCtor || !isListeningRef.current) return;
 
-    const isAndroid = /Android/i.test(navigator.userAgent);
     const recognition = new SpeechRecognitionCtor();
     recognition.interimResults = true;
-    // Android Chrome duplicates words with continuous=true; single-utterance + seamless auto-restart avoids it
-    recognition.continuous = !isAndroid;
+    // Keep one continuous mic session open on mobile & desktop so it doesn't disconnect/reconnect during pauses
+    recognition.continuous = true;
     recognition.lang = navigator.language || "en-US";
 
-    consumedResultIndexRef.current = 0;
-    latestResultCountRef.current = 0;
+    sessionFinalRef.current = "";
+    interimTextRef.current = "";
     recognitionRef.current = recognition;
 
     recognition.onsoundstart = () => {
@@ -472,29 +501,30 @@ export default function FutianRoll() {
 
     recognition.onresult = (event) => {
       if (!isListeningRef.current) return;
-      latestResultCountRef.current = event.results.length;
 
-      let interim = "";
-      const startIdx = Math.max(event.resultIndex, consumedResultIndexRef.current);
+      let instanceFinal = "";
+      let instanceInterim = "";
 
-      for (let i = startIdx; i < event.results.length; i++) {
+      for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
-        const transcript = res[0]?.transcript ?? "";
+        const transcript = (res[0]?.transcript ?? "").trim();
         if (!transcript) continue;
 
         if (res.isFinal) {
-          dictatedFinalRef.current = joinTranscript(
-            dictatedFinalRef.current,
-            transcript
-          );
-          consumedResultIndexRef.current = i + 1;
+          instanceFinal = mergeSpeechChunk(instanceFinal, transcript);
         } else {
-          interim = joinTranscript(interim, transcript);
+          instanceInterim = mergeSpeechChunk(instanceInterim, transcript);
         }
       }
 
-      interimTextRef.current = interim;
-      const totalSpoken = joinTranscript(dictatedFinalRef.current, interim);
+      sessionFinalRef.current = instanceFinal;
+      interimTextRef.current = instanceInterim;
+
+      const currentSessionSpoken = mergeSpeechChunk(instanceFinal, instanceInterim);
+      const totalSpoken = mergeSpeechChunk(
+        dictatedFinalRef.current,
+        currentSessionSpoken
+      );
       const { text: combined, caret } = composeAroundCursor(
         beforeCursorRef.current,
         totalSpoken,
@@ -536,14 +566,19 @@ export default function FutianRoll() {
       if (recognitionRef.current !== recognition) return;
       recognitionRef.current = null;
 
-      // Commit any partial text before restarting so nothing vanishes on pause
-      if (interimTextRef.current) {
-        dictatedFinalRef.current = joinTranscript(
+      // Commit everything captured in this session before deciding whether to continue
+      const finishedSegment = mergeSpeechChunk(
+        sessionFinalRef.current,
+        interimTextRef.current
+      );
+      if (finishedSegment) {
+        dictatedFinalRef.current = mergeSpeechChunk(
           dictatedFinalRef.current,
-          interimTextRef.current
+          finishedSegment
         );
-        interimTextRef.current = "";
       }
+      sessionFinalRef.current = "";
+      interimTextRef.current = "";
 
       if (isListeningRef.current) {
         restartTimerRef.current = window.setTimeout(() => {
@@ -551,7 +586,7 @@ export default function FutianRoll() {
           if (isListeningRef.current) {
             startRecognitionInstance();
           }
-        }, 120);
+        }, 160);
       }
     };
 
@@ -584,6 +619,7 @@ export default function FutianRoll() {
     beforeCursorRef.current = currentText.slice(0, start);
     afterCursorRef.current = currentText.slice(end);
     dictatedFinalRef.current = "";
+    sessionFinalRef.current = "";
     interimTextRef.current = "";
     lastEmittedRef.current = currentText;
     cursorPosRef.current = { start, end: start };
@@ -1116,6 +1152,7 @@ export default function FutianRoll() {
                   beforeCursorRef.current = "";
                   afterCursorRef.current = "";
                   dictatedFinalRef.current = "";
+                  sessionFinalRef.current = "";
                   interimTextRef.current = "";
                   lastEmittedRef.current = "";
                   cursorPosRef.current = null;
@@ -1206,6 +1243,7 @@ export default function FutianRoll() {
                       beforeCursorRef.current = "";
                       afterCursorRef.current = "";
                       dictatedFinalRef.current = "";
+                      sessionFinalRef.current = "";
                       interimTextRef.current = "";
                       lastEmittedRef.current = "";
                       cursorPosRef.current = null;
