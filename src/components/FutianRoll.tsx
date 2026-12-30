@@ -73,46 +73,29 @@ export default function FutianRoll() {
   const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
-  const tabBubbleInnerRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
+  const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const handleSelectTab = useCallback(
-    (nextTab: NavTab) => {
-      if (nextTab === activeTab) return;
-      const prevIdx = NAV_TABS.indexOf(activeTab);
-      const nextIdx = NAV_TABS.indexOf(nextTab);
-      const dist = Math.abs(nextIdx - prevIdx);
-      setActiveTab(nextTab);
-
-      const bubbleEl = tabBubbleInnerRef.current;
-      if (bubbleEl) {
-        const stretchX = dist >= 2 ? 1.36 : 1.22;
-        const squashY = dist >= 2 ? 0.8 : 0.86;
-        const landX = dist >= 2 ? 0.91 : 0.94;
-        const landY = dist >= 2 ? 1.08 : 1.05;
-
-        bubbleEl.animate(
-          [
-            { transform: "scale3d(1, 1, 1)", offset: 0 },
-            { transform: `scale3d(${stretchX}, ${squashY}, 1)`, offset: 0.36 },
-            { transform: `scale3d(${landX}, ${landY}, 1)`, offset: 0.74 },
-            { transform: "scale3d(1.02, 0.985, 1)", offset: 0.88 },
-            { transform: "scale3d(1, 1, 1)", offset: 1 },
-          ],
-          {
-            duration: dist >= 2 ? 520 : 440,
-            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          }
-        );
-      }
+    (next: NavTab) => {
+      if (next === activeTab) return;
+      const fromIdx = NAV_TABS.indexOf(activeTab);
+      const toIdx = NAV_TABS.indexOf(next);
+      const dist = Math.abs(toIdx - fromIdx);
+      const stretchX = dist === 1 ? 1.28 : dist === 2 ? 1.42 : 1.54;
+      const stretchY = dist === 1 ? 0.8 : dist === 2 ? 0.75 : 0.71;
+      setActiveTab(next);
+      setTabSquish((prev) => ({ key: prev.key + 1, x: stretchX, y: stretchY }));
     },
     [activeTab]
   );
+
+  const activeTabIndex = NAV_TABS.indexOf(activeTab);
 
   // Keep layout auto-fitted to the visual viewport when the mobile keyboard opens/closes
   useEffect(() => {
@@ -511,175 +494,187 @@ export default function FutianRoll() {
                   aria-label="Primary navigation"
                   className="relative grid grid-cols-4 items-center"
                 >
-                  {/* Fluid sliding Liquid Glass bubble indicator with squash-and-stretch */}
+                  {/* Sliding Liquid Glass bubble with squash-and-stretch physics */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-1/4 px-0.5 will-change-transform"
+                    className="pointer-events-none absolute inset-y-0 left-0 z-0 w-1/4 px-0.5"
                     style={{
-                      transform: `translate3d(${NAV_TABS.indexOf(activeTab) * 100}%, 0, 0)`,
-                      transition: "transform 460ms cubic-bezier(0.34, 1.32, 0.64, 1)",
+                      transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
+                      transition: "transform 460ms cubic-bezier(0.32, 1.24, 0.42, 1)",
+                      willChange: "transform",
                     }}
                   >
                     <div
-                      ref={tabBubbleInnerRef}
-                      className="liquid-glass-tab-active h-full w-full rounded-full will-change-transform"
+                      key={tabSquish.key}
+                      className={`liquid-glass-tab-active h-full w-full rounded-full${
+                        tabSquish.key > 0 ? " tab-bubble-squish" : ""
+                      }`}
+                      style={
+                        {
+                          "--squish-x": tabSquish.x,
+                          "--squish-y": tabSquish.y,
+                          willChange: "transform",
+                        } as React.CSSProperties
+                      }
                     />
                   </div>
 
-                  {/* Chat (two overlapping round speech bubbles with clean crescent cutout) */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab("chat")}
-                    aria-current={activeTab === "chat" ? "page" : undefined}
-                    className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
-                      activeTab === "chat"
-                        ? "text-foreground"
-                        : "text-foreground/60 hover:text-foreground"
-                    }`}
-                  >
-                    {activeTab === "chat" ? (
-                      <svg
-                        width="22"
-                        height="22"
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        aria-hidden="true"
-                      >
-                        <defs>
-                          <mask id="chat-bubble-cutout">
-                            <rect width="24" height="24" fill="white" />
-                            <circle cx="15.4" cy="15.2" r="7.3" fill="black" />
-                          </mask>
-                        </defs>
-                        <g mask="url(#chat-bubble-cutout)">
-                          <circle cx="10" cy="9.6" r="7.2" />
-                          <path d="M 4.4 13.8 L 3.0 16.1 C 2.8 16.45 3.05 16.8 3.45 16.8 L 10 16.8 Z" />
-                        </g>
-                        <circle cx="15.4" cy="15.2" r="5.3" />
-                        <path d="M 19.5 18.1 L 20.8 19.9 C 21.0 20.2 20.8 20.5 20.45 20.5 L 15.4 20.5 Z" />
-                      </svg>
-                    ) : (
-                      <svg
-                        width="22"
-                        height="22"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <defs>
-                          <mask id="chat-bubble-outline-cutout">
-                            <rect width="24" height="24" fill="white" />
-                            <circle cx="15.4" cy="15.2" r="6.7" fill="black" />
-                          </mask>
-                        </defs>
-                        <path
-                          mask="url(#chat-bubble-outline-cutout)"
-                          d="M 4.56 13.68 A 6.8 6.8 0 1 1 10 16.4 L 3.3 16.4 Z"
-                        />
-                        <path d="M 15.4 20.2 A 5 5 0 1 1 19.4 18.2 L 20.6 20.2 Z" />
-                      </svg>
-                    )}
-                    <span className="text-[11px] font-medium leading-none tracking-tight">
-                      Chat
-                    </span>
-                  </button>
-
-                  {/* Library */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab("library")}
-                    aria-current={activeTab === "library" ? "page" : undefined}
-                    className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
-                      activeTab === "library"
-                        ? "text-foreground"
-                        : "text-foreground/60 hover:text-foreground"
-                    }`}
-                  >
+                {/* Chat (two overlapping speech bubbles matching reference) */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("chat")}
+                  aria-current={activeTab === "chat" ? "page" : undefined}
+                  className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
+                    activeTab === "chat"
+                      ? "text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  {activeTab === "chat" ? (
                     <svg
-                      width="21"
-                      height="21"
+                      width="22"
+                      height="22"
                       viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={activeTab === "library" ? "2.1" : "1.8"}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                      fill="currentColor"
                       aria-hidden="true"
                     >
-                      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-                      <path d="M8 7h6" />
-                      <path d="M8 11h8" />
+                      <defs>
+                        <mask id="chat-bubble-cutout">
+                          <rect width="24" height="24" fill="white" />
+                          <circle cx="15.4" cy="15.2" r="7.3" fill="black" />
+                        </mask>
+                      </defs>
+                      {/* Back top-left bubble with clean crescent cutout */}
+                      <g mask="url(#chat-bubble-cutout)">
+                        <circle cx="10" cy="9.6" r="7.2" />
+                        <path d="M 4.4 13.8 L 3.0 16.1 C 2.8 16.45 3.05 16.8 3.45 16.8 L 10 16.8 Z" />
+                      </g>
+                      {/* Front bottom-right round bubble */}
+                      <circle cx="15.4" cy="15.2" r="5.3" />
+                      <path d="M 19.5 18.1 L 20.8 19.9 C 21.0 20.2 20.8 20.5 20.45 20.5 L 15.4 20.5 Z" />
                     </svg>
-                    <span className="text-[11px] font-medium leading-none tracking-tight">
-                      Library
-                    </span>
-                  </button>
-
-                  {/* Update */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab("update")}
-                    aria-current={activeTab === "update" ? "page" : undefined}
-                    className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
-                      activeTab === "update"
-                        ? "text-foreground"
-                        : "text-foreground/60 hover:text-foreground"
-                    }`}
-                  >
+                  ) : (
                     <svg
-                      width="21"
-                      height="21"
+                      width="22"
+                      height="22"
                       viewBox="0 0 24 24"
-                      fill={activeTab === "update" ? "currentColor" : "none"}
+                      fill="none"
                       stroke="currentColor"
                       strokeWidth="1.8"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       aria-hidden="true"
                     >
-                      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                      <defs>
+                        <mask id="chat-bubble-outline-cutout">
+                          <rect width="24" height="24" fill="white" />
+                          <circle cx="15.4" cy="15.2" r="7.1" fill="black" />
+                        </mask>
+                      </defs>
+                      <path
+                        mask="url(#chat-bubble-outline-cutout)"
+                        d="M 4.35 13.56 A 6.9 6.9 0 1 1 10 16.5 L 3.3 16.5 Z"
+                      />
+                      <path d="M 15.4 20.2 A 5 5 0 1 1 19.5 18.07 L 20.6 20.2 Z" />
                     </svg>
-                    <span className="text-[11px] font-medium leading-none tracking-tight">
-                      Update
-                    </span>
-                  </button>
+                  )}
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Chat
+                  </span>
+                </button>
 
-                  {/* Map */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab("map")}
-                    aria-current={activeTab === "map" ? "page" : undefined}
-                    className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
-                      activeTab === "map"
-                        ? "text-foreground"
-                        : "text-foreground/60 hover:text-foreground"
-                    }`}
+                {/* Library */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("library")}
+                  aria-current={activeTab === "library" ? "page" : undefined}
+                  className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
+                    activeTab === "library"
+                      ? "text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={activeTab === "library" ? "2.1" : "1.8"}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
                   >
-                    <svg
-                      width="21"
-                      height="21"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={activeTab === "map" ? "2.1" : "1.8"}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-                      <line x1="9" y1="3" x2="9" y2="18" />
-                      <line x1="15" y1="6" x2="15" y2="21" />
-                    </svg>
-                    <span className="text-[11px] font-medium leading-none tracking-tight">
-                      Map
-                    </span>
-                  </button>
-                </nav>
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                    <path d="M8 7h6" />
+                    <path d="M8 11h8" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Library
+                  </span>
+                </button>
+
+                {/* Update */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("update")}
+                  aria-current={activeTab === "update" ? "page" : undefined}
+                  className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
+                    activeTab === "update"
+                      ? "text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill={activeTab === "update" ? "currentColor" : "none"}
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Update
+                  </span>
+                </button>
+
+                {/* Map */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("map")}
+                  aria-current={activeTab === "map" ? "page" : undefined}
+                  className={`relative z-10 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-full py-2 transition-colors duration-200 active:scale-95 ${
+                    activeTab === "map"
+                      ? "text-foreground"
+                      : "text-foreground/60 hover:text-foreground"
+                  }`}
+                >
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={activeTab === "map" ? "2.1" : "1.8"}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+                    <line x1="9" y1="3" x2="9" y2="18" />
+                    <line x1="15" y1="6" x2="15" y2="21" />
+                  </svg>
+                  <span className="text-[11px] font-medium leading-none tracking-tight">
+                    Map
+                  </span>
+                </button>
+              </nav>
               )}
             </div>
           </div>

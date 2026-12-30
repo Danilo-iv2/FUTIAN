@@ -159,6 +159,28 @@ body {
     0 4px 12px rgba(0, 0, 0, 0.14);
 }
 
+@keyframes bubble-squish {
+  0% {
+    transform: scale3d(1, 1, 1);
+  }
+  26% {
+    transform: scale3d(var(--squish-x, 1.32), var(--squish-y, 0.78), 1);
+  }
+  58% {
+    transform: scale3d(0.88, 1.12, 1);
+  }
+  80% {
+    transform: scale3d(1.04, 0.97, 1);
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+.tab-bubble-squish {
+  animation: bubble-squish 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-color-scheme: light) {
   .liquid-glass-pill {
     background:
