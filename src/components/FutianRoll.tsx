@@ -2700,7 +2700,8 @@ export default function FutianRoll() {
           {/* Foreground thick bold FUTIAN rolling text (fades out once conversation starts) */}
           <div
             ref={wordMaskRef}
-            className="relative z-[5] flex items-center justify-center"
+            className="pointer-events-none relative z-[15] flex items-center justify-center"
+            style={{ color: "#ffffff", mixBlendMode: "difference" }}
           >
             <div
               ref={wordRef}
