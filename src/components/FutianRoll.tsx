@@ -1026,7 +1026,14 @@ export default function FutianRoll() {
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      const isMobileKeyboard =
+                        window.matchMedia("(pointer: coarse)").matches ||
+                        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+                      if (isMobileKeyboard) {
+                        // On mobile phones, Enter inserts a new line / paragraph instead of sending
+                        return;
+                      }
                       e.preventDefault();
                       if (!prompt.trim()) return;
                       if (isListeningRef.current) stopListening();
@@ -1041,7 +1048,7 @@ export default function FutianRoll() {
                   autoComplete="off"
                   autoCorrect="on"
                   autoCapitalize="sentences"
-                  enterKeyHint="send"
+                  enterKeyHint="enter"
                   inputMode="text"
                   data-lpignore="true"
                   data-1p-ignore="true"
