@@ -387,36 +387,15 @@ export default function FutianRoll() {
                   if (!prompt.trim()) return;
                   setPrompt("");
                 }}
-                className="liquid-glass-pill flex items-center gap-2 rounded-full p-1.5"
+                className="liquid-glass-pill flex items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5"
               >
-                <button
-                  type="button"
-                  aria-label="Add attachment"
-                  className="liquid-glass-chip flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-transform duration-150 active:scale-95"
-                >
-                  <svg
-                    width="19"
-                    height="19"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 5v14" />
-                    <path d="M5 12h14" />
-                  </svg>
-                </button>
-
                 <input
                   type="text"
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ask FUTIAN"
                   aria-label="Ask FUTIAN"
-                  className="min-w-0 flex-1 bg-transparent px-1.5 text-[15px] font-normal text-foreground outline-none placeholder:text-foreground/45"
+                  className="min-w-0 flex-1 bg-transparent text-[15px] font-normal text-foreground outline-none placeholder:text-foreground/45"
                 />
 
                 <button
@@ -443,42 +422,23 @@ export default function FutianRoll() {
 
                 <button
                   type="submit"
-                  aria-label={prompt.trim() ? "Send message" : "Start live voice"}
+                  aria-label="Send message"
                   className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
                 >
-                  {prompt.trim() ? (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 19V5" />
-                      <path d="m5 12 7-7 7 7" />
-                    </svg>
-                  ) : (
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M5 10v4" />
-                      <path d="M9 7v10" />
-                      <path d="M13 5v14" />
-                      <path d="M17 8v8" />
-                      <path d="M21 11v2" />
-                    </svg>
-                  )}
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19V5" />
+                    <path d="m5 12 7-7 7 7" />
+                  </svg>
                 </button>
               </form>
 
@@ -487,7 +447,7 @@ export default function FutianRoll() {
                 aria-label="Primary navigation"
                 className="grid grid-cols-4 items-center gap-1"
               >
-                {/* Chat */}
+                {/* Chat (two overlapping speech bubbles matching reference) */}
                 <button
                   type="button"
                   onClick={() => setActiveTab("chat")}
@@ -498,19 +458,33 @@ export default function FutianRoll() {
                       : "text-foreground/60 hover:text-foreground"
                   }`}
                 >
-                  <svg
-                    width="21"
-                    height="21"
-                    viewBox="0 0 24 24"
-                    fill={activeTab === "chat" ? "currentColor" : "none"}
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                  </svg>
+                  {activeTab === "chat" ? (
+                    <svg
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M9.5 4C5.36 4 2 6.86 2 10.4c0 1.72.78 3.28 2.06 4.42-.14 1.07-.56 2.13-1.18 2.9-.17.21-.01.53.26.5 1.38-.15 2.72-.63 3.74-1.37.82.22 1.7.35 2.62.35 4.14 0 7.5-2.86 7.5-6.4S13.64 4 9.5 4z" />
+                      <path d="M17.8 9.95c.13.47.2.96.2 1.45 0 3.78-3.38 6.85-7.72 7.12.92.86 2.24 1.4 3.72 1.4.68 0 1.33-.1 1.94-.28.78.57 1.78.93 2.83 1.05.21.02.34-.22.21-.39-.48-.6-.8-1.42-.91-2.25.98-.88 1.58-2.08 1.58-3.4 0-2.16-1.6-3.98-3.85-4.7z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9.5 4.5C5.63 4.5 2.5 7.19 2.5 10.5c0 1.63.76 3.1 2 4.18-.15 1.02-.52 1.95-1.05 2.62 1.24-.15 2.45-.58 3.38-1.26.82.29 1.72.46 2.67.46 3.87 0 7-2.69 7-6s-3.13-6-7-6z" />
+                      <path d="M16.4 10.1c2.4.55 4.1 2.34 4.1 4.5 0 1.25-.56 2.39-1.5 3.22.1.78.4 1.52.82 2.05-.96-.11-1.88-.44-2.6-.96-.57.18-1.18.29-1.82.29-1.74 0-3.27-.75-4.18-1.88" />
+                    </svg>
+                  )}
                   <span className="text-[11px] font-medium leading-none tracking-tight">
                     Chat
                   </span>
