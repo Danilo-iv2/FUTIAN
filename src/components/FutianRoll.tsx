@@ -1260,7 +1260,7 @@ export default function FutianRoll() {
         aria-label="Menu"
         aria-hidden={!menuOpen}
         className={`absolute inset-y-0 left-0 z-0 menu-panel flex flex-col overflow-hidden ${
-          menuOpen ? "pointer-events-auto" : "pointer-events-none"
+          menuOpen ? "is-open pointer-events-auto" : "pointer-events-none"
         }`}
         style={{
           paddingTop: "max(1.25rem, env(safe-area-inset-top))",
@@ -1278,7 +1278,6 @@ export default function FutianRoll() {
               {
                 id: "search" as SideMenuId,
                 label: "Search",
-                variant: "search",
                 icon: (
                   <svg
                     width="18"
@@ -1299,7 +1298,6 @@ export default function FutianRoll() {
               {
                 id: "portal" as SideMenuId,
                 label: "Portal",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1321,7 +1319,6 @@ export default function FutianRoll() {
               {
                 id: "site" as SideMenuId,
                 label: "Site",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1345,7 +1342,6 @@ export default function FutianRoll() {
               {
                 id: "library" as SideMenuId,
                 label: "Library",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1367,7 +1363,6 @@ export default function FutianRoll() {
               {
                 id: "update" as SideMenuId,
                 label: "Update",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1388,7 +1383,6 @@ export default function FutianRoll() {
               {
                 id: "map" as SideMenuId,
                 label: "Map",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1410,7 +1404,6 @@ export default function FutianRoll() {
               {
                 id: "chat-history" as SideMenuId,
                 label: "Chat History",
-                variant: "default",
                 icon: (
                   <svg
                     width="18"
@@ -1440,17 +1433,15 @@ export default function FutianRoll() {
                 onClick={() => handleSelectMenuItem(item.id)}
                 aria-current={isSelected ? "page" : undefined}
                 className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
-                  item.variant === "search"
-                    ? "menu-item-search mb-2 text-foreground/85"
-                    : isSelected
-                      ? "is-active text-foreground"
-                      : "text-foreground/78 hover:text-foreground"
+                  isSelected
+                    ? "is-active text-foreground"
+                    : "text-foreground/78 hover:text-foreground"
                 }`}
                 style={
                   {
                     opacity: menuOpen ? 1 : 0,
-                    transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
-                    "--reveal-delay": menuOpen ? `${40 + idx * 24}ms` : "0ms",
+                    transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-12px, 0, 0)",
+                    "--reveal-delay": menuOpen ? `${50 + idx * 28}ms` : "0ms",
                   } as React.CSSProperties
                 }
               >
@@ -1476,8 +1467,8 @@ export default function FutianRoll() {
               style={
                 {
                   opacity: menuOpen ? 1 : 0,
-                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
-                  "--reveal-delay": menuOpen ? "210ms" : "0ms",
+                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-12px, 0, 0)",
+                  "--reveal-delay": menuOpen ? "246ms" : "0ms",
                 } as React.CSSProperties
               }
             >
@@ -1505,12 +1496,16 @@ export default function FutianRoll() {
               tabIndex={menuOpen ? 0 : -1}
               onClick={() => handleSelectMenuItem("auth")}
               aria-current={activeMenuItem === "auth" ? "page" : undefined}
-              className="menu-item-btn menu-item-auth flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight text-foreground active:scale-[0.98]"
+              className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
+                activeMenuItem === "auth"
+                  ? "is-active text-foreground"
+                  : "text-foreground/78 hover:text-foreground"
+              }`}
               style={
                 {
                   opacity: menuOpen ? 1 : 0,
-                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
-                  "--reveal-delay": menuOpen ? "235ms" : "0ms",
+                  transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-12px, 0, 0)",
+                  "--reveal-delay": menuOpen ? "274ms" : "0ms",
                 } as React.CSSProperties
               }
             >
