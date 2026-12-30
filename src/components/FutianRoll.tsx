@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 
 const TARGET_WORD = "FUTIAN";
@@ -20,7 +20,7 @@ const EASE_OUT_STEPS = 1.8;
 
 type NavTab = "chat" | "library" | "update" | "map";
 const NAV_TABS: NavTab[] = ["chat", "library", "update", "map"];
-const VOICE_SILENCE_TIMEOUT_MS = 15_000;
+const VOICE_SILENCE_TIMEOUT_MS = 7_500;
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -332,6 +332,8 @@ export default function FutianRoll() {
   const consumedResultIndexRef = useRef(0);
   const latestResultCountRef = useRef(0);
   const cursorPosRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingVoiceCaretRef = useRef<number | null>(null);
+  const programmaticFocusRef = useRef(false);
   const promptRef = useRef("");
   promptRef.current = prompt;
 
@@ -345,6 +347,26 @@ export default function FutianRoll() {
       end: ta.selectionEnd ?? promptRef.current.length,
     };
   }, []);
+
+  // Keep the real blinking cursor visibly positioned & moving live as voice dictation types
+  useLayoutEffect(() => {
+    const caret = pendingVoiceCaretRef.current;
+    if (caret === null) return;
+    pendingVoiceCaretRef.current = null;
+    const ta = textareaRef.current;
+    if (!ta || !isListeningRef.current) return;
+    if (document.activeElement !== ta) {
+      programmaticFocusRef.current = true;
+      ta.inputMode = "none";
+      ta.focus({ preventScroll: true });
+      programmaticFocusRef.current = false;
+    }
+    try {
+      ta.setSelectionRange(caret, caret);
+    } catch {
+      // ignore if browser blocks selection update
+    }
+  }, [prompt]);
 
   const clearVoiceTimers = useCallback(() => {
     if (silenceTimerRef.current !== null) {
@@ -374,6 +396,12 @@ export default function FutianRoll() {
     setIsListening(false);
     clearVoiceTimers();
     speechBoostRef.current = 0;
+    pendingVoiceCaretRef.current = null;
+
+    const ta = textareaRef.current;
+    if (ta) {
+      ta.inputMode = "text";
+    }
 
     if (interimTextRef.current) {
       dictatedFinalRef.current = joinTranscript(
@@ -480,6 +508,7 @@ export default function FutianRoll() {
       }
 
       cursorPosRef.current = { start: caret, end: caret };
+      pendingVoiceCaretRef.current = caret;
       setPrompt(combined);
 
       if (afterCursorRef.current.length === 0) {
@@ -559,13 +588,33 @@ export default function FutianRoll() {
     lastEmittedRef.current = currentText;
     cursorPosRef.current = { start, end: start };
 
-    // Blur textarea while speaking so tapping anywhere in the input later triggers focus & stops voice cleanly
-    ta?.blur();
-
     isListeningRef.current = true;
     setIsListening(true);
     resetSilenceTimer();
     startRecognitionInstance();
+
+    // Keep the blinking cursor visible at the insertion point without popping up the mobile keyboard
+    if (ta) {
+      const wasFocused = document.activeElement === ta;
+      ta.inputMode = "none";
+      if (wasFocused) {
+        // Brief blur + refocus with inputMode="none" dismisses an open mobile keyboard while keeping the cursor visible
+        ta.blur();
+      }
+      requestAnimationFrame(() => {
+        if (!isListeningRef.current || !textareaRef.current) return;
+        const el = textareaRef.current;
+        programmaticFocusRef.current = true;
+        el.inputMode = "none";
+        el.focus({ preventScroll: true });
+        try {
+          el.setSelectionRange(start, start);
+        } catch {
+          // ignore
+        }
+        programmaticFocusRef.current = false;
+      });
+    }
 
     // On non-Android devices, also tap the live mic stream for real-time audio-level wave reactivity
     // (skipped on Android so Chrome's AudioRecord never contends with Android's system SpeechRecognizer)
@@ -1083,8 +1132,14 @@ export default function FutianRoll() {
                   rows={1}
                   wrap="soft"
                   value={prompt}
+                  onPointerDown={() => {
+                    // Touching anywhere in the input while voice mode is active stops voice typing & restores keyboard
+                    if (isListeningRef.current) {
+                      stopListening();
+                    }
+                  }}
                   onFocus={() => {
-                    // Touching/focusing the text input while voice typing is active stops voice mode
+                    if (programmaticFocusRef.current) return;
                     if (isListeningRef.current) {
                       stopListening();
                     }
@@ -1096,10 +1151,19 @@ export default function FutianRoll() {
                     }
                     syncCursorPosFromTextarea();
                   }}
-                  onSelect={syncCursorPosFromTextarea}
+                  onSelect={() => {
+                    if (isListeningRef.current || programmaticFocusRef.current) return;
+                    syncCursorPosFromTextarea();
+                  }}
                   onKeyUp={syncCursorPosFromTextarea}
-                  onTouchEnd={syncCursorPosFromTextarea}
-                  onBlur={syncCursorPosFromTextarea}
+                  onTouchEnd={() => {
+                    if (isListeningRef.current) return;
+                    syncCursorPosFromTextarea();
+                  }}
+                  onBlur={() => {
+                    if (isListeningRef.current || programmaticFocusRef.current) return;
+                    syncCursorPosFromTextarea();
+                  }}
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     if (isListeningRef.current) {
@@ -1140,7 +1204,7 @@ export default function FutianRoll() {
                   autoCorrect="on"
                   autoCapitalize="sentences"
                   enterKeyHint="enter"
-                  inputMode="text"
+                  inputMode={isListening ? "none" : "text"}
                   data-lpignore="true"
                   data-1p-ignore="true"
                   data-form-type="other"
