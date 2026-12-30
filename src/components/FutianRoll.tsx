@@ -348,6 +348,7 @@ export default function FutianRoll() {
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatMenuRef = useRef<HTMLDivElement | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -367,6 +368,8 @@ export default function FutianRoll() {
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [isChatPinned, setIsChatPinned] = useState(false);
   const [textExpanded, setTextExpanded] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -1164,19 +1167,25 @@ export default function FutianRoll() {
     setDesktopTilted(false);
   }, []);
 
+  const startNewChat = useCallback(() => {
+    setMessages([]);
+    setEditingMessage(null);
+    setEditDraft("");
+    setChatMenuOpen(false);
+    setIsChatPinned(false);
+  }, []);
+
   const handleSelectMenuItem = useCallback(
     (id: SideMenuId) => {
       setActiveMenuItem(id);
       if (id === "new-chat") {
-        setMessages([]);
-        setEditingMessage(null);
-        setEditDraft("");
+        startNewChat();
         handleSelectTab("chat");
       } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
       }
     },
-    [handleSelectTab]
+    [handleSelectTab, startNewChat]
   );
 
   const toggleMenu = useCallback(() => {
@@ -1188,11 +1197,23 @@ export default function FutianRoll() {
   }, []);
 
   useEffect(() => {
-    if (!menuOpen && !editingMessage) return;
+    if (!chatMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (chatMenuRef.current?.contains(e.target as Node)) return;
+      setChatMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [chatMenuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen && !editingMessage && !chatMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (editingMessage) {
           handleCancelEdit();
+        } else if (chatMenuOpen) {
+          setChatMenuOpen(false);
         } else if (menuOpen) {
           closeMenu();
         }
@@ -1200,7 +1221,7 @@ export default function FutianRoll() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, editingMessage, closeMenu, handleCancelEdit]);
+  }, [menuOpen, editingMessage, chatMenuOpen, closeMenu, handleCancelEdit]);
 
   useEffect(() => {
     setGlassMaps(
@@ -1817,6 +1838,187 @@ export default function FutianRoll() {
               </svg>
             </button>
 
+            {/* Top-right split Liquid Glass capsule (appears once a message is sent) */}
+            {messages.length > 0 && (
+              <div
+                ref={chatMenuRef}
+                onClick={(e) => e.stopPropagation()}
+                className="chat-bubble-enter pointer-events-auto"
+                style={{
+                  position: "absolute",
+                  top: "max(1rem, env(safe-area-inset-top))",
+                  right: "max(1rem, env(safe-area-inset-right))",
+                }}
+              >
+                <div
+                  className={`flex items-center transition-[gap] duration-250 ease-out ${
+                    chatMenuOpen ? "gap-1.5" : "gap-[2px]"
+                  }`}
+                >
+                  {/* Left half of capsule: New Chat */}
+                  <button
+                    type="button"
+                    aria-label="New chat"
+                    onClick={() => {
+                      startNewChat();
+                      handleSelectTab("chat");
+                    }}
+                    className="liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center rounded-l-full rounded-r-[4px] text-foreground transition-[border-radius,transform,background-color] duration-250 ease-out active:scale-95"
+                  >
+                    <svg
+                      width="19"
+                      height="19"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                      <path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z" />
+                    </svg>
+                  </button>
+
+                  {/* Right half of capsule: Vertical 3 dots -> morphs to rounded square when open */}
+                  <button
+                    type="button"
+                    aria-label="Chat options"
+                    aria-haspopup="menu"
+                    aria-expanded={chatMenuOpen}
+                    onClick={() => setChatMenuOpen((prev) => !prev)}
+                    className={`liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center text-foreground transition-[border-radius,transform,background-color,border-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
+                      chatMenuOpen
+                        ? "is-active rounded-[14px]"
+                        : "rounded-l-[4px] rounded-r-full"
+                    }`}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="5.5" r="1.75" />
+                      <circle cx="12" cy="12" r="1.75" />
+                      <circle cx="12" cy="18.5" r="1.75" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Dropdown menu under the 3-dots button */}
+                {chatMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Chat options"
+                    className="liquid-glass-strong chat-dropdown-enter absolute right-0 top-[calc(100%+8px)] z-30 flex min-w-[186px] flex-col gap-0.5 rounded-[20px] p-1.5 text-foreground"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsChatPinned((prev) => !prev);
+                        setChatMenuOpen(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill={isChatPinned ? "currentColor" : "none"}
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 17v5" />
+                        <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+                      </svg>
+                      <span>{isChatPinned ? "Unpin" : "Pin"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setChatMenuOpen(false)}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                      <span>Rename</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setChatMenuOpen(false)}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.5-3.5" />
+                      </svg>
+                      <span>Find in chat</span>
+                    </button>
+
+                    <div className="my-1 h-px bg-border-subtle" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={startNewChat}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-red-500 transition-colors duration-150 hover:bg-red-500/10 active:scale-[0.98] dark:text-red-400"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                        <line x1="10" y1="11" x2="10" y2="17" />
+                        <line x1="14" y1="11" x2="14" y2="17" />
+                      </svg>
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Bottom Liquid Glass chat input + 4 menu buttons (Chat, Library, Update, Map) */}
             <div
               ref={bottomDockRef}
@@ -2249,17 +2451,18 @@ export default function FutianRoll() {
             </div>
           </div>
 
-          {/* Temporary in-memory chat messages (clears on refresh) */}
+          {/* Temporary in-memory chat messages (clears on refresh); masked to fade behind bottom dock */}
           {messages.length > 0 && (
-            <div
-              ref={chatScrollRef}
-              className="composer-scroll absolute inset-0 z-10 overflow-y-auto px-4 select-text"
-              style={{
-                paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 3.75rem)",
-                paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
-              }}
-            >
-              <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
+            <div className="chat-thread-mask pointer-events-none absolute inset-0 z-10">
+              <div
+                ref={chatScrollRef}
+                className="composer-scroll pointer-events-auto h-full w-full overflow-y-auto px-4 select-text"
+                style={{
+                  paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 3.75rem)",
+                  paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
+                }}
+              >
+                <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
                 {messages.map((msg) => {
                   const isCopied = copiedMessageId === msg.id;
                   return (
@@ -2337,6 +2540,7 @@ export default function FutianRoll() {
                     </div>
                   );
                 })}
+                </div>
               </div>
             </div>
           )}
