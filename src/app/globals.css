@@ -9,6 +9,7 @@
   --surface-muted: #e8e8ed;
   --border-subtle: rgba(0, 0, 0, 0.08);
   --accent: #0071e3;
+  --sheet-shadow: -12px 0 34px rgba(0, 0, 0, 0.14);
 
   /* Light mode Liquid Glass tokens */
   --glass-bg: rgba(255, 255, 255, 0.55);
@@ -30,6 +31,7 @@
     --surface-muted: #1c1c1e;
     --border-subtle: rgba(255, 255, 255, 0.12);
     --accent: #0a84ff;
+    --sheet-shadow: -14px 0 40px rgba(0, 0, 0, 0.32);
 
     /* Dark mode Liquid Glass tokens */
     --glass-bg: rgba(28, 28, 30, 0.55);
@@ -158,7 +160,7 @@ body {
 .page-sheet.is-open {
   transform: translateX(min(62vw, 340px)) scale(0.85) rotateY(-15deg);
   border-radius: 38px;
-  box-shadow: -18px 0 50px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--sheet-shadow);
   cursor: pointer;
 }
 
