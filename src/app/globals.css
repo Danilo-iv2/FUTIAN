@@ -328,19 +328,19 @@ body {
 
 @keyframes desktop-book-open {
   0% {
-    transform: scale(1) rotateY(0deg);
+    transform: scale3d(1, 1, 1) rotateY(0deg);
     border-radius: 0px;
     box-shadow: none;
     animation-timing-function: cubic-bezier(0.25, 0.9, 0.35, 1);
   }
   38% {
-    transform: scale(0.86) rotateY(-13deg);
-    border-radius: 32px;
+    transform: scale3d(1.02, 0.94, 1) rotateY(-10deg);
+    border-radius: 28px 0 0 28px;
     box-shadow: var(--sheet-shadow);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   100% {
-    transform: scale(1) rotateY(0deg);
+    transform: scale3d(1, 1, 1) rotateY(0deg);
     border-radius: 0px;
     box-shadow: var(--sheet-dock-shadow);
   }
@@ -348,19 +348,19 @@ body {
 
 @keyframes desktop-book-close {
   0% {
-    transform: scale(1) rotateY(0deg);
+    transform: scale3d(1, 1, 1) rotateY(0deg);
     border-radius: 0px;
     box-shadow: var(--sheet-dock-shadow);
     animation-timing-function: cubic-bezier(0.25, 0.9, 0.35, 1);
   }
   34% {
-    transform: scale(0.92) rotateY(-8deg);
-    border-radius: 24px;
+    transform: scale3d(1.02, 0.96, 1) rotateY(-7deg);
+    border-radius: 22px 0 0 22px;
     box-shadow: var(--sheet-shadow);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   100% {
-    transform: scale(1) rotateY(0deg);
+    transform: scale3d(1, 1, 1) rotateY(0deg);
     border-radius: 0px;
     box-shadow: none;
   }
@@ -368,23 +368,22 @@ body {
 
 @media (min-width: 701px) {
   .page-sheet {
-    margin-left: 0;
-    width: 100%;
-    will-change: transform, margin-left, width;
-    transition:
-      margin-left 0.7s cubic-bezier(0.22, 1, 0.36, 1),
-      width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    will-change: transform, left;
+    transition: left 0.7s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .page-sheet.is-open {
-    margin-left: var(--desktop-sidebar-w);
-    width: calc(100% - var(--desktop-sidebar-w));
+    left: var(--desktop-sidebar-w);
     transform: none;
     border-radius: 0;
     box-shadow: var(--sheet-dock-shadow);
-    transition:
-      margin-left 0.92s cubic-bezier(0.22, 1, 0.36, 1),
-      width 0.92s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: left 0.92s cubic-bezier(0.22, 1, 0.36, 1);
     animation: desktop-book-open 0.92s both;
   }
 
