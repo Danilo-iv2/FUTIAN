@@ -428,6 +428,7 @@ export default function FutianRoll() {
             >
               {/* Liquid Glass chat input bar */}
               <form
+                autoComplete="off"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!prompt.trim()) return;
@@ -435,13 +436,28 @@ export default function FutianRoll() {
                 }}
                 className="liquid-glass-pill flex items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5"
               >
-                <input
-                  type="text"
+                <textarea
+                  rows={1}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      if (!prompt.trim()) return;
+                      setPrompt("");
+                    }
+                  }}
                   placeholder="Ask FUTIAN"
                   aria-label="Ask FUTIAN"
-                  className="min-w-0 flex-1 bg-transparent text-[16px] font-normal text-foreground outline-none placeholder:text-foreground/45"
+                  autoComplete="off"
+                  autoCorrect="on"
+                  autoCapitalize="sentences"
+                  enterKeyHint="send"
+                  inputMode="text"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  className="max-h-24 min-w-0 flex-1 resize-none overflow-hidden bg-transparent py-2 text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45"
                 />
 
                 <button
