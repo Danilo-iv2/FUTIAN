@@ -429,15 +429,15 @@ body {
 @keyframes watermark-breathe {
   0%,
   100% {
-    opacity: 0.028;
+    opacity: 0.014;
   }
   50% {
-    opacity: 0.052;
+    opacity: 0.028;
   }
 }
 
 .watermark-breathe {
-  opacity: 0.04;
+  opacity: 0.02;
   animation: watermark-breathe 5.5s ease-in-out infinite;
 }
 
