@@ -31,6 +31,10 @@ type SideMenuId =
   | "chat-history"
   | "settings"
   | "auth";
+interface ChatMessage {
+  id: string;
+  text: string;
+}
 const VOICE_SILENCE_TIMEOUT_MS = 7_500;
 
 interface SpeechRecognitionAlternativeLike {
@@ -343,6 +347,9 @@ export default function FutianRoll() {
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const maskTrackRafRef = useRef<number | null>(null);
   const maskTrackUntilRef = useRef(0);
@@ -356,6 +363,10 @@ export default function FutianRoll() {
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
+  const [editDraft, setEditDraft] = useState("");
   const [textExpanded, setTextExpanded] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -719,6 +730,131 @@ export default function FutianRoll() {
     };
   }, [stopListening]);
 
+  const sendPromptMessage = useCallback(() => {
+    const trimmed = promptRef.current.trim();
+    if (!trimmed) return;
+    if (isListeningRef.current) stopListening();
+
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    setMessages((prev) => [...prev, { id, text: trimmed }]);
+    beforeCursorRef.current = "";
+    afterCursorRef.current = "";
+    dictatedFinalRef.current = "";
+    sessionFinalRef.current = "";
+    interimTextRef.current = "";
+    lastEmittedRef.current = "";
+    cursorPosRef.current = null;
+    setPrompt("");
+  }, [stopListening]);
+
+  const handleCopyMessage = useCallback((msg: ChatMessage) => {
+    const finishCopied = () => {
+      setCopiedMessageId(msg.id);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedMessageId((curr) => (curr === msg.id ? null : curr));
+        copyTimerRef.current = null;
+      }, 1600);
+    };
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(msg.text)
+        .then(finishCopied)
+        .catch(() => {
+          const el = document.createElement("textarea");
+          el.value = msg.text;
+          el.style.position = "fixed";
+          el.style.opacity = "0";
+          document.body.appendChild(el);
+          el.select();
+          try {
+            document.execCommand("copy");
+          } catch {
+            // ignore
+          }
+          document.body.removeChild(el);
+          finishCopied();
+        });
+    } else {
+      const el = document.createElement("textarea");
+      el.value = msg.text;
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        // ignore
+      }
+      document.body.removeChild(el);
+      finishCopied();
+    }
+  }, []);
+
+  const handleOpenEdit = useCallback((msg: ChatMessage) => {
+    setEditingMessage(msg);
+    setEditDraft(msg.text);
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingMessage(null);
+    setEditDraft("");
+  }, []);
+
+  const handleSaveEdit = useCallback(() => {
+    if (!editingMessage) return;
+    const trimmed = editDraft.trim();
+    if (!trimmed) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === editingMessage.id ? { ...m, text: trimmed } : m))
+    );
+    setEditingMessage(null);
+    setEditDraft("");
+  }, [editingMessage, editDraft]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Auto-scroll to the newest chat bubble when a message is sent
+  useEffect(() => {
+    if (messages.length === 0) return;
+    requestAnimationFrame(() => {
+      const el = chatScrollRef.current;
+      if (el) {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      }
+    });
+  }, [messages.length]);
+
+  // Focus & place caret at the end of the text when the Edit modal opens
+  useEffect(() => {
+    if (!editingMessage) return;
+    requestAnimationFrame(() => {
+      const ta = editTextareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const len = ta.value.length;
+      try {
+        ta.setSelectionRange(len, len);
+      } catch {
+        // ignore
+      }
+    });
+  }, [editingMessage]);
+
   // Fade ONLY the exact vertical portion of the foreground "FUTIAN" word covered by the chat input bubble
   // so covered pixels match the faint watermark while uncovered pixels stay 100% bold & solid.
   const syncWordOverlapMask = useCallback(() => {
@@ -873,22 +1009,33 @@ export default function FutianRoll() {
     const formEl = formRef.current;
     const maskEl = wordMaskRef.current;
     const innerEl = pageSheetInnerRef.current;
+    const dockEl = bottomDockRef.current;
     if (!formEl || !maskEl) return;
 
     lastFormWidthRef.current = formEl.clientWidth;
 
+    const syncDockHeight = () => {
+      if (innerEl && dockEl) {
+        innerEl.style.setProperty("--dock-h", `${dockEl.offsetHeight}px`);
+      }
+    };
+    syncDockHeight();
+
     const handleResizeOrRotate = () => {
+      syncDockHeight();
       syncComposerLayout();
       scheduleMaskTracking(750);
     };
 
     const handleTransitionEnd = () => {
+      syncDockHeight();
       syncWordOverlapMask();
     };
 
     const ro =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
+            syncDockHeight();
             if (formEl.clientWidth !== lastFormWidthRef.current) {
               lastFormWidthRef.current = formEl.clientWidth;
               syncComposerLayout();
@@ -903,6 +1050,9 @@ export default function FutianRoll() {
 
     ro?.observe(formEl);
     ro?.observe(maskEl);
+    if (dockEl) {
+      ro?.observe(dockEl);
+    }
     if (innerEl) {
       ro?.observe(innerEl);
       innerEl.addEventListener("transitionend", handleTransitionEnd);
@@ -1018,6 +1168,9 @@ export default function FutianRoll() {
     (id: SideMenuId) => {
       setActiveMenuItem(id);
       if (id === "new-chat") {
+        setMessages([]);
+        setEditingMessage(null);
+        setEditDraft("");
         handleSelectTab("chat");
       } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
@@ -1035,15 +1188,19 @@ export default function FutianRoll() {
   }, []);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !editingMessage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        closeMenu();
+        if (editingMessage) {
+          handleCancelEdit();
+        } else if (menuOpen) {
+          closeMenu();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, closeMenu]);
+  }, [menuOpen, editingMessage, closeMenu, handleCancelEdit]);
 
   useEffect(() => {
     setGlassMaps(
@@ -1678,16 +1835,7 @@ export default function FutianRoll() {
                 autoComplete="off"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!prompt.trim()) return;
-                  if (isListeningRef.current) stopListening();
-                  beforeCursorRef.current = "";
-                  afterCursorRef.current = "";
-                  dictatedFinalRef.current = "";
-                  sessionFinalRef.current = "";
-                  interimTextRef.current = "";
-                  lastEmittedRef.current = "";
-                  cursorPosRef.current = null;
-                  setPrompt("");
+                  sendPromptMessage();
                 }}
                 className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden pb-1.5 pl-4 pr-1.5 transition-[border-radius,padding] duration-200 ${
                   isComposerExpanded
@@ -1770,15 +1918,7 @@ export default function FutianRoll() {
                         return;
                       }
                       e.preventDefault();
-                      if (!prompt.trim()) return;
-                      beforeCursorRef.current = "";
-                      afterCursorRef.current = "";
-                      dictatedFinalRef.current = "";
-                      sessionFinalRef.current = "";
-                      interimTextRef.current = "";
-                      lastEmittedRef.current = "";
-                      cursorPosRef.current = null;
-                      setPrompt("");
+                      sendPromptMessage();
                     }
                   }}
                   placeholder={isListening ? "Listening..." : "Ask FUTIAN"}
@@ -2109,10 +2249,104 @@ export default function FutianRoll() {
             </div>
           </div>
 
-          {/* Foreground thick bold FUTIAN rolling text (partially fades behind chat bubble on overlap) */}
+          {/* Temporary in-memory chat messages (clears on refresh) */}
+          {messages.length > 0 && (
+            <div
+              ref={chatScrollRef}
+              className="composer-scroll absolute inset-0 z-10 overflow-y-auto px-4 select-text"
+              style={{
+                paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 3.75rem)",
+                paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
+              }}
+            >
+              <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
+                {messages.map((msg) => {
+                  const isCopied = copiedMessageId === msg.id;
+                  return (
+                    <div
+                      key={msg.id}
+                      className="chat-bubble-enter flex flex-col items-end gap-1.5"
+                    >
+                      <div className="chat-bubble-user max-w-[85%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {msg.text}
+                      </div>
+
+                      <div className="flex items-center gap-1 pr-1">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(msg)}
+                          aria-label="Copy message"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                        >
+                          {isCopied ? (
+                            <svg
+                              width="13.5"
+                              height="13.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          ) : (
+                            <svg
+                              width="13.5"
+                              height="13.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="9" y="9" width="13" height="13" rx="2.5" />
+                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
+                          )}
+                          <span>{isCopied ? "Copied" : "Copy"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(msg)}
+                          aria-label="Edit message"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                        >
+                          <svg
+                            width="13.5"
+                            height="13.5"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Foreground thick bold FUTIAN rolling text (fades out once conversation starts) */}
           <div
             ref={wordMaskRef}
-            className="relative z-10 flex items-center justify-center"
+            className={`relative z-10 flex items-center justify-center transition-opacity duration-250 ${
+              messages.length > 0 ? "pointer-events-none opacity-0" : "opacity-100"
+            }`}
           >
             <div
               ref={wordRef}
@@ -2170,6 +2404,58 @@ export default function FutianRoll() {
           </div>
         </div>
       </main>
+
+      {/* Small Liquid Glass modal for editing a sent chat bubble */}
+      {editingMessage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit message"
+          onClick={handleCancelEdit}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4 backdrop-blur-[4px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong edit-modal-enter w-full max-w-[440px] rounded-[28px] p-4 text-foreground"
+          >
+            <h2 className="mb-3 px-1 text-[15px] font-semibold tracking-tight text-foreground">
+              Edit message
+            </h2>
+            <textarea
+              ref={editTextareaRef}
+              rows={4}
+              wrap="soft"
+              value={editDraft}
+              onChange={(e) => setEditDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveEdit();
+                }
+              }}
+              aria-label="Edit message text"
+              className="composer-scroll max-h-56 w-full resize-none rounded-2xl border border-border-subtle bg-background/55 px-3.5 py-2.5 text-[15px] leading-[1.45] text-foreground outline-none focus:border-foreground/25"
+            />
+            <div className="mt-3.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13.5px] font-medium text-foreground/85 transition-transform duration-150 hover:text-foreground active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                disabled={!editDraft.trim()}
+                className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13.5px] font-medium text-background transition-transform duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
