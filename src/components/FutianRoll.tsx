@@ -1850,11 +1850,7 @@ export default function FutianRoll() {
                   right: "max(1rem, env(safe-area-inset-right))",
                 }}
               >
-                <div
-                  className={`flex items-center transition-[gap] duration-250 ease-out ${
-                    chatMenuOpen ? "gap-1.5" : "gap-[2px]"
-                  }`}
-                >
+                <div className="flex items-center gap-1.5">
                   {/* Left half of capsule: New Chat */}
                   <button
                     type="button"
@@ -1863,7 +1859,7 @@ export default function FutianRoll() {
                       startNewChat();
                       handleSelectTab("chat");
                     }}
-                    className="liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center rounded-l-full rounded-r-[4px] text-foreground transition-[border-radius,transform,background-color] duration-250 ease-out active:scale-95"
+                    className="liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center rounded-l-full rounded-r-[6px] text-foreground transition-[border-radius,transform,background-color] duration-250 ease-out active:scale-95"
                   >
                     <svg
                       width="19"
@@ -1881,7 +1877,7 @@ export default function FutianRoll() {
                     </svg>
                   </button>
 
-                  {/* Right half of capsule: Vertical 3 dots -> morphs to rounded square when open */}
+                  {/* Right half of capsule: Vertical 3 dots -> morphs in-place to rounded square when open */}
                   <button
                     type="button"
                     aria-label="Chat options"
@@ -1891,7 +1887,7 @@ export default function FutianRoll() {
                     className={`liquid-glass-capsule-btn flex h-12 w-12 cursor-pointer items-center justify-center text-foreground transition-[border-radius,transform,background-color,border-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
                       chatMenuOpen
                         ? "is-active rounded-[14px]"
-                        : "rounded-l-[4px] rounded-r-full"
+                        : "rounded-l-[6px] rounded-r-full"
                     }`}
                   >
                     <svg
@@ -1908,12 +1904,17 @@ export default function FutianRoll() {
                   </button>
                 </div>
 
-                {/* Dropdown menu under the 3-dots button */}
+                {/* Dropdown menu under the 3-dots button (strictly absolute so buttons never shift) */}
                 {chatMenuOpen && (
                   <div
                     role="menu"
                     aria-label="Chat options"
-                    className="liquid-glass-strong chat-dropdown-enter absolute right-0 top-[calc(100%+8px)] z-30 flex min-w-[186px] flex-col gap-0.5 rounded-[20px] p-1.5 text-foreground"
+                    className="liquid-glass-strong chat-dropdown-enter z-30 flex min-w-[186px] flex-col gap-0.5 rounded-[20px] p-1.5 text-foreground"
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      top: "calc(100% + 10px)",
+                    }}
                   >
                     <button
                       type="button"
@@ -2458,7 +2459,7 @@ export default function FutianRoll() {
                 ref={chatScrollRef}
                 className="composer-scroll pointer-events-auto h-full w-full overflow-y-auto px-4 select-text"
                 style={{
-                  paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 3.75rem)",
+                  paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 4.5rem)",
                   paddingBottom: "calc(var(--dock-h, 140px) + 1.25rem)",
                 }}
               >
