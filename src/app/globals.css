@@ -300,12 +300,12 @@ body {
     width: var(--desktop-sidebar-w);
     transform: translate3d(-100%, 0, 0);
     will-change: transform;
-    transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .menu-panel.is-open {
     transform: translate3d(0, 0, 0);
-    transition: transform 0.92s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
@@ -390,46 +390,6 @@ body {
   }
 }
 
-@keyframes desktop-book-open {
-  0% {
-    transform: scale3d(1, 1, 1) rotateY(0deg);
-    border-radius: 0px;
-    box-shadow: none;
-    animation-timing-function: cubic-bezier(0.25, 0.9, 0.35, 1);
-  }
-  38% {
-    transform: scale3d(1.02, 0.94, 1) rotateY(-10deg);
-    border-radius: 28px 0 0 28px;
-    box-shadow: var(--sheet-shadow);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  100% {
-    transform: scale3d(1, 1, 1) rotateY(0deg);
-    border-radius: 0px;
-    box-shadow: var(--sheet-dock-shadow);
-  }
-}
-
-@keyframes desktop-book-close {
-  0% {
-    transform: scale3d(1, 1, 1) rotateY(0deg);
-    border-radius: 0px;
-    box-shadow: var(--sheet-dock-shadow);
-    animation-timing-function: cubic-bezier(0.25, 0.9, 0.35, 1);
-  }
-  34% {
-    transform: scale3d(1.02, 0.96, 1) rotateY(-7deg);
-    border-radius: 22px 0 0 22px;
-    box-shadow: var(--sheet-shadow);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  100% {
-    transform: scale3d(1, 1, 1) rotateY(0deg);
-    border-radius: 0px;
-    box-shadow: none;
-  }
-}
-
 @media (min-width: 701px) {
   .page-sheet {
     position: absolute;
@@ -438,21 +398,31 @@ body {
     bottom: 0;
     left: 0;
     width: auto;
+    transform: scale3d(1, 1, 1) rotateY(0deg);
+    border-radius: 0px;
+    box-shadow: none;
     will-change: transform, left;
-    transition: left 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      left 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.62s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .page-sheet.is-open {
+  /* Open + tilted: stays slanted while interacting with the left menu */
+  .page-sheet.is-open.is-tilted {
     left: var(--desktop-sidebar-w);
-    transform: none;
-    border-radius: 0;
-    box-shadow: var(--sheet-dock-shadow);
-    transition: left 0.92s cubic-bezier(0.22, 1, 0.36, 1);
-    animation: desktop-book-open 0.92s both;
+    transform: scale3d(1.02, 0.94, 1) rotateY(-10deg);
+    border-radius: 28px 0 0 28px;
+    box-shadow: var(--sheet-shadow);
   }
 
-  .page-sheet.is-closing {
-    animation: desktop-book-close 0.7s both;
+  /* Open + straightened: rights itself smoothly when clicking or scrolling inside the chat interface */
+  .page-sheet.is-open:not(.is-tilted) {
+    left: var(--desktop-sidebar-w);
+    transform: scale3d(1, 1, 1) rotateY(0deg);
+    border-radius: 0px;
+    box-shadow: var(--sheet-dock-shadow);
   }
 }
 

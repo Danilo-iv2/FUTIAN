@@ -351,7 +351,7 @@ export default function FutianRoll() {
   const textExpandedRef = useRef(false);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuClosing, setMenuClosing] = useState(false);
+  const [desktopTilted, setDesktopTilted] = useState(false);
   const [activeMenuItem, setActiveMenuItem] = useState<SideMenuId | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>("chat");
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
@@ -865,8 +865,8 @@ export default function FutianRoll() {
 
   // Keep overlap mask synced smoothly across keyboard open/close, menu tilt, and composer state changes
   useLayoutEffect(() => {
-    scheduleMaskTracking(1000);
-  }, [keyboardOpen, menuOpen, textExpanded, isListening, scheduleMaskTracking]);
+    scheduleMaskTracking(750);
+  }, [keyboardOpen, menuOpen, desktopTilted, textExpanded, isListening, scheduleMaskTracking]);
 
   // Keep overlap mask & textarea height synced whenever page container, chat bubble, or screen orientation changes
   useEffect(() => {
@@ -1010,10 +1010,8 @@ export default function FutianRoll() {
   }, [scheduleMaskTracking]);
 
   const closeMenu = useCallback(() => {
-    setMenuOpen((prev) => {
-      if (prev) setMenuClosing(true);
-      return false;
-    });
+    setMenuOpen(false);
+    setDesktopTilted(false);
   }, []);
 
   const handleSelectMenuItem = useCallback(
@@ -1030,8 +1028,9 @@ export default function FutianRoll() {
 
   const toggleMenu = useCallback(() => {
     setMenuOpen((prev) => {
-      setMenuClosing(prev);
-      return !prev;
+      const next = !prev;
+      setDesktopTilted(next);
+      return next;
     });
   }, []);
 
@@ -1565,15 +1564,34 @@ export default function FutianRoll() {
       {/* Main page container sitting on top; slides right & tilts in 3D when open */}
       <main
         aria-label="FUTIAN"
-        onClick={() => {
-          if (menuOpen) closeMenu();
-        }}
-        onAnimationEnd={(e) => {
-          if (e.animationName === "desktop-book-close") {
-            setMenuClosing(false);
+        onPointerDownCapture={(e) => {
+          if (!menuOpen || !desktopTilted) return;
+          if (menuButtonRef.current?.contains(e.target as Node)) return;
+          if (window.matchMedia("(min-width: 701px)").matches) {
+            setDesktopTilted(false);
           }
         }}
-        className={`page-sheet${menuOpen ? " is-open" : menuClosing ? " is-closing" : ""}`}
+        onWheel={() => {
+          if (!menuOpen || !desktopTilted) return;
+          if (window.matchMedia("(min-width: 701px)").matches) {
+            setDesktopTilted(false);
+          }
+        }}
+        onScrollCapture={() => {
+          if (!menuOpen || !desktopTilted) return;
+          if (window.matchMedia("(min-width: 701px)").matches) {
+            setDesktopTilted(false);
+          }
+        }}
+        onClick={() => {
+          if (!menuOpen) return;
+          if (!window.matchMedia("(min-width: 701px)").matches) {
+            closeMenu();
+          }
+        }}
+        className={`page-sheet${menuOpen ? " is-open" : ""}${
+          menuOpen && desktopTilted ? " is-tilted" : ""
+        }`}
       >
         {/* Inner content ignores clicks while pushed over; padding balances vertical center above bottom dock */}
         <div
