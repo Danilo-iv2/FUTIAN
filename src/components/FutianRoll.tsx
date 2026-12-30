@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
+import { useCallback, useEffect, useRef } from "react";
 
 const TARGET_WORD = "FUTIAN";
 const A_CODE = "A".charCodeAt(0);
@@ -70,19 +69,6 @@ export default function FutianRoll() {
   const uiLayerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
-
-  useEffect(() => {
-    setGlassMaps(
-      generateLiquidGlassMaps({
-        size: 48,
-        bezelWidth: 10,
-        glassThickness: 200,
-        refractionScale: 1.5,
-        specularOpacity: 1,
-      })
-    );
-  }, []);
 
   const clearScheduled = useCallback(() => {
     if (rafRef.current !== null) {
@@ -188,7 +174,7 @@ export default function FutianRoll() {
       aria-label="FUTIAN"
       className="relative flex min-h-dvh w-full select-none items-center justify-center overflow-hidden bg-background text-foreground"
     >
-      {/* Hidden SVG refraction filter (Convex Squircle, Bezel 10, Thickness 200, Scale 1.50, Specular 1, Blur 1.0) */}
+      {/* Hidden SVG refraction filter for Apple Liquid Glass optical distortion */}
       <svg
         aria-hidden="true"
         className="pointer-events-none fixed h-0 w-0"
@@ -197,48 +183,27 @@ export default function FutianRoll() {
         <defs>
           <filter
             id="liquid-glass-refract"
-            x="0%"
-            y="0%"
-            width="100%"
-            height="100%"
+            x="-20%"
+            y="-20%"
+            width="140%"
+            height="140%"
             colorInterpolationFilters="sRGB"
           >
-            <feGaussianBlur in="SourceGraphic" stdDeviation="1.0" result="blurred" />
-            {glassMaps && (
-              <>
-                <feImage
-                  href={glassMaps.displacementUrl}
-                  x="0"
-                  y="0"
-                  width="48"
-                  height="48"
-                  result="dispMap"
-                />
-                <feDisplacementMap
-                  in="blurred"
-                  in2="dispMap"
-                  scale={glassMaps.scale}
-                  xChannelSelector="R"
-                  yChannelSelector="G"
-                  result="refracted"
-                />
-                <feColorMatrix
-                  in="refracted"
-                  type="saturate"
-                  values="1.35"
-                  result="saturated"
-                />
-                <feImage
-                  href={glassMaps.specularUrl}
-                  x="0"
-                  y="0"
-                  width="48"
-                  height="48"
-                  result="specMap"
-                />
-                <feBlend in="specMap" in2="saturated" mode="screen" />
-              </>
-            )}
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.025 0.025"
+              numOctaves="2"
+              seed="7"
+              result="noise"
+            />
+            <feGaussianBlur in="noise" stdDeviation="3" result="softNoise" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="softNoise"
+              scale="18"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
           </filter>
         </defs>
       </svg>
