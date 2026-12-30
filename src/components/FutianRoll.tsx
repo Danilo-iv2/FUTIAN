@@ -907,8 +907,10 @@ export default function FutianRoll() {
 
     if (wordRef.current) {
       const wordScale = 1 - 0.2 * easedZoom; // 1 -> 0.80
+      // Start at dead center of the blank screen, then glide smoothly into exact center above the bottom bar
+      const introLiftPx = (1 - easedZoom) * 64;
       wordRef.current.style.opacity = fadeT.toFixed(4);
-      wordRef.current.style.transform = `scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
+      wordRef.current.style.transform = `translate3d(0, ${introLiftPx.toFixed(2)}px, 0) scale3d(${wordScale.toFixed(5)}, ${wordScale.toFixed(5)}, 1)`;
     }
 
     const wmScale = 1.16 - 0.16 * easedZoom; // 1.16 -> 1.0 (pure GPU, no blur)
@@ -1072,8 +1074,16 @@ export default function FutianRoll() {
         }}
         className={`page-sheet${menuOpen ? " is-open" : ""}`}
       >
-        {/* Inner content ignores clicks while pushed over */}
-        <div className="page-sheet-inner relative flex h-full w-full items-center justify-center overflow-hidden">
+        {/* Inner content ignores clicks while pushed over; padding balances vertical center above bottom dock */}
+        <div
+          className="page-sheet-inner relative flex h-full w-full items-center justify-center overflow-hidden transition-[padding] duration-200"
+          style={{
+            paddingTop: "env(safe-area-inset-top)",
+            paddingBottom: keyboardOpen
+              ? "4rem"
+              : "calc(8.25rem + env(safe-area-inset-bottom))",
+          }}
+        >
           {/* Full-page UI plane locked to the exact same zoom-out & fade as the watermark */}
           <div
             ref={uiLayerRef}
