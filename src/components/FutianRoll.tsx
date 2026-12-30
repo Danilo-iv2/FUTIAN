@@ -909,6 +909,48 @@ export default function FutianRoll() {
 
     if (wordRect.height <= 0 || formRect.height <= 0) return;
 
+    // Chat bubbles (and the composer) covering the word: fade exactly the covered regions
+    const bubbleEls = document.querySelectorAll<HTMLElement>("[data-chat-bubble]");
+    if (bubbleEls.length > 0) {
+      const W = Math.round(wordRect.width);
+      const H = Math.round(wordRect.height);
+      const scrollRect = chatScrollRef.current?.getBoundingClientRect() ?? null;
+      const holes: string[] = [];
+      const addHole = (r: DOMRect, rx: number) => {
+        let left = r.left;
+        let right = r.right;
+        let top = r.top;
+        let bottom = r.bottom;
+        if (scrollRect) {
+          top = Math.max(top, scrollRect.top);
+          bottom = Math.min(bottom, scrollRect.bottom);
+        }
+        left = Math.max(left, wordRect.left);
+        right = Math.min(right, wordRect.right);
+        top = Math.max(top, wordRect.top);
+        bottom = Math.min(bottom, wordRect.bottom);
+        if (right <= left || bottom <= top) return;
+        holes.push(
+          `<rect x='${(left - wordRect.left).toFixed(1)}' y='${(top - wordRect.top).toFixed(1)}' width='${(right - left).toFixed(1)}' height='${(bottom - top).toFixed(1)}' rx='${rx}' fill='rgb(23,23,23)'/>`
+        );
+      };
+      bubbleEls.forEach((el) => addHole(el.getBoundingClientRect(), 22));
+      addHole(formRect, 26);
+
+      let svgMask = "";
+      if (holes.length > 0) {
+        const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><defs><mask id='m'><rect width='${W}' height='${H}' fill='white'/>${holes.join("")}</mask></defs><rect width='${W}' height='${H}' fill='black' mask='url(#m)'/></svg>`;
+        svgMask = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+      }
+      if (lastAppliedMaskRef.current !== svgMask) {
+        lastAppliedMaskRef.current = svgMask;
+        maskEl.style.maskImage = svgMask;
+        maskEl.style.webkitMaskImage = svgMask;
+        maskEl.style.maskSize = "100% 100%";
+        maskEl.style.maskRepeat = "no-repeat";
+      }
+      return;
+    }
     const overlapsHorizontally =
       formRect.right > wordRect.left && formRect.left < wordRect.right;
 
@@ -1056,7 +1098,7 @@ export default function FutianRoll() {
   // Keep overlap mask synced smoothly across keyboard open/close, menu tilt, and composer state changes
   useLayoutEffect(() => {
     scheduleMaskTracking(750);
-  }, [keyboardOpen, menuOpen, desktopTilted, textExpanded, isListening, scheduleMaskTracking]);
+  }, [keyboardOpen, menuOpen, desktopTilted, textExpanded, isListening, messages, scheduleMaskTracking]);
 
   // Keep overlap mask & textarea height synced whenever page container, chat bubble, or screen orientation changes
   useEffect(() => {
@@ -2562,6 +2604,7 @@ export default function FutianRoll() {
               >
                 <div
                   ref={chatScrollRef}
+                  onScroll={syncWordOverlapMask}
                   className="composer-scroll pointer-events-auto h-full w-full overflow-y-auto px-4 select-text"
                   style={{
                     paddingTop: "calc(max(1rem, env(safe-area-inset-top)) + 4.5rem)",
@@ -2576,7 +2619,9 @@ export default function FutianRoll() {
                       key={msg.id}
                       className="chat-bubble-enter flex flex-col items-end gap-1.5"
                     >
-                      <div className="chat-bubble-user max-w-[85%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      <div
+                        data-chat-bubble
+                        className="chat-bubble-user max-w-[85%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {msg.text}
                       </div>
 
@@ -2655,9 +2700,7 @@ export default function FutianRoll() {
           {/* Foreground thick bold FUTIAN rolling text (fades out once conversation starts) */}
           <div
             ref={wordMaskRef}
-            className={`relative z-10 flex items-center justify-center transition-opacity duration-250 ${
-              messages.length > 0 ? "pointer-events-none opacity-0" : "opacity-100"
-            }`}
+            className="relative z-[5] flex items-center justify-center"
           >
             <div
               ref={wordRef}
