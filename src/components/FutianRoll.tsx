@@ -86,6 +86,15 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtorLike | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+function isIOSDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1)
+  );
+}
+
 function joinTranscript(base: string, addition: string): string {
   const cleanAdd = addition.trim();
   if (!cleanAdd) return base;
@@ -385,6 +394,8 @@ export default function FutianRoll() {
   const speechBoostRef = useRef(0);
   const silenceTimerRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const rapidEndCountRef = useRef(0);
+  const lastRecStartRef = useRef(0);
   const beforeCursorRef = useRef("");
   const afterCursorRef = useRef("");
   const dictatedFinalRef = useRef("");
@@ -485,8 +496,14 @@ export default function FutianRoll() {
       rec.onend = null;
       rec.onspeechstart = null;
       rec.onsoundstart = null;
+      // iOS Safari keeps the old recognizer's audio session alive after stop(); abort() frees it
+      // immediately so the next mic press can start a fresh, working session.
       try {
-        rec.stop();
+        if (isIOSDevice()) {
+          rec.abort();
+        } else {
+          rec.stop();
+        }
       } catch {
         try {
           rec.abort();
@@ -516,8 +533,11 @@ export default function FutianRoll() {
 
     const recognition = new SpeechRecognitionCtor();
     recognition.interimResults = true;
-    // Keep one continuous mic session open on mobile & desktop so it doesn't disconnect/reconnect during pauses
-    recognition.continuous = true;
+    // Android/desktop keep one continuous session; iOS Safari's continuous mode silently dies,
+    // so it uses short sessions that are transparently restarted instead.
+    const onIOS = isIOSDevice();
+    recognition.continuous = !onIOS;
+    lastRecStartRef.current = performance.now();
     recognition.lang = navigator.language || "en-US";
 
     sessionFinalRef.current = "";
@@ -540,6 +560,7 @@ export default function FutianRoll() {
 
       let instanceFinal = "";
       let instanceInterim = "";
+      rapidEndCountRef.current = 0;
 
       for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
@@ -617,12 +638,25 @@ export default function FutianRoll() {
       interimTextRef.current = "";
 
       if (isListeningRef.current) {
-        restartTimerRef.current = window.setTimeout(() => {
-          restartTimerRef.current = null;
-          if (isListeningRef.current) {
-            startRecognitionInstance();
-          }
-        }, 160);
+        // Guard against endless instant start/end loops (e.g. mic blocked by the OS)
+        if (performance.now() - lastRecStartRef.current < 700) {
+          rapidEndCountRef.current += 1;
+        } else {
+          rapidEndCountRef.current = 0;
+        }
+        if (rapidEndCountRef.current >= 6) {
+          stopListening();
+          return;
+        }
+        restartTimerRef.current = window.setTimeout(
+          () => {
+            restartTimerRef.current = null;
+            if (isListeningRef.current) {
+              startRecognitionInstance();
+            }
+          },
+          onIOS ? 280 : 160
+        );
       }
     };
 
@@ -660,6 +694,7 @@ export default function FutianRoll() {
     lastEmittedRef.current = currentText;
     cursorPosRef.current = { start, end: start };
 
+    rapidEndCountRef.current = 0;
     isListeningRef.current = true;
     setIsListening(true);
     resetSilenceTimer();
@@ -690,8 +725,10 @@ export default function FutianRoll() {
 
     // On non-Android devices, also tap the live mic stream for real-time audio-level wave reactivity
     // (skipped on Android so Chrome's AudioRecord never contends with Android's system SpeechRecognizer)
+    // (also skipped on iOS: a parallel getUserMedia stream steals Safari's audio session and leaves
+    // SpeechRecognition showing "listening" while deaf)
     const isAndroid = /Android/i.test(navigator.userAgent);
-    if (!isAndroid && navigator.mediaDevices?.getUserMedia) {
+    if (!isAndroid && !isIOSDevice() && navigator.mediaDevices?.getUserMedia) {
       navigator.mediaDevices
         .getUserMedia({ audio: true })
         .then((stream) => {
@@ -2247,6 +2284,7 @@ export default function FutianRoll() {
                     <button
                       type="submit"
                       aria-label="Send message"
+                      onMouseDown={(e) => e.preventDefault()}
                       className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-transform duration-150 active:scale-95"
                     >
                       <svg
