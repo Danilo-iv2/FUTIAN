@@ -81,6 +81,28 @@ function joinTranscript(base: string, addition: string): string {
   return `${base} ${cleanAdd}`;
 }
 
+function composeAroundCursor(
+  before: string,
+  spoken: string,
+  after: string
+): { text: string; caret: number } {
+  const cleanSpoken = spoken.trim();
+  if (!cleanSpoken) {
+    return { text: `${before}${after}`, caret: before.length };
+  }
+
+  const left = joinTranscript(before, cleanSpoken);
+  if (!after) {
+    return { text: left, caret: left.length };
+  }
+
+  if (/^\s/.test(after) || /^[.,!?;:)\]]/.test(after) || /\s$/.test(left)) {
+    return { text: `${left}${after}`, caret: left.length };
+  }
+
+  return { text: `${left} ${after}`, caret: left.length };
+}
+
 function VoiceWave({
   analyserRef,
   speechBoostRef,
@@ -302,15 +324,27 @@ export default function FutianRoll() {
   const speechBoostRef = useRef(0);
   const silenceTimerRef = useRef<number | null>(null);
   const restartTimerRef = useRef<number | null>(null);
-  const committedTextRef = useRef("");
+  const beforeCursorRef = useRef("");
+  const afterCursorRef = useRef("");
+  const dictatedFinalRef = useRef("");
   const interimTextRef = useRef("");
   const lastEmittedRef = useRef("");
   const consumedResultIndexRef = useRef(0);
   const latestResultCountRef = useRef(0);
+  const cursorPosRef = useRef<{ start: number; end: number } | null>(null);
   const promptRef = useRef("");
   promptRef.current = prompt;
 
   const isComposerExpanded = isListening || textExpanded;
+
+  const syncCursorPosFromTextarea = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    cursorPosRef.current = {
+      start: ta.selectionStart ?? promptRef.current.length,
+      end: ta.selectionEnd ?? promptRef.current.length,
+    };
+  }, []);
 
   const clearVoiceTimers = useCallback(() => {
     if (silenceTimerRef.current !== null) {
@@ -342,8 +376,8 @@ export default function FutianRoll() {
     speechBoostRef.current = 0;
 
     if (interimTextRef.current) {
-      committedTextRef.current = joinTranscript(
-        committedTextRef.current,
+      dictatedFinalRef.current = joinTranscript(
+        dictatedFinalRef.current,
         interimTextRef.current
       );
       interimTextRef.current = "";
@@ -421,8 +455,8 @@ export default function FutianRoll() {
         if (!transcript) continue;
 
         if (res.isFinal) {
-          committedTextRef.current = joinTranscript(
-            committedTextRef.current,
+          dictatedFinalRef.current = joinTranscript(
+            dictatedFinalRef.current,
             transcript
           );
           consumedResultIndexRef.current = i + 1;
@@ -432,7 +466,12 @@ export default function FutianRoll() {
       }
 
       interimTextRef.current = interim;
-      const combined = joinTranscript(committedTextRef.current, interim);
+      const totalSpoken = joinTranscript(dictatedFinalRef.current, interim);
+      const { text: combined, caret } = composeAroundCursor(
+        beforeCursorRef.current,
+        totalSpoken,
+        afterCursorRef.current
+      );
 
       if (combined !== lastEmittedRef.current) {
         lastEmittedRef.current = combined;
@@ -440,13 +479,17 @@ export default function FutianRoll() {
         resetSilenceTimer();
       }
 
+      cursorPosRef.current = { start: caret, end: caret };
       setPrompt(combined);
-      requestAnimationFrame(() => {
-        const ta = textareaRef.current;
-        if (ta) {
-          ta.scrollTop = ta.scrollHeight;
-        }
-      });
+
+      if (afterCursorRef.current.length === 0) {
+        requestAnimationFrame(() => {
+          const ta = textareaRef.current;
+          if (ta) {
+            ta.scrollTop = ta.scrollHeight;
+          }
+        });
+      }
     };
 
     recognition.onerror = (event) => {
@@ -466,8 +509,8 @@ export default function FutianRoll() {
 
       // Commit any partial text before restarting so nothing vanishes on pause
       if (interimTextRef.current) {
-        committedTextRef.current = joinTranscript(
-          committedTextRef.current,
+        dictatedFinalRef.current = joinTranscript(
+          dictatedFinalRef.current,
           interimTextRef.current
         );
         interimTextRef.current = "";
@@ -494,9 +537,31 @@ export default function FutianRoll() {
     const SpeechRecognitionCtor = getSpeechRecognitionCtor();
     if (!SpeechRecognitionCtor) return;
 
-    committedTextRef.current = promptRef.current;
+    const currentText = promptRef.current;
+    const ta = textareaRef.current;
+    const savedPos = cursorPosRef.current;
+
+    // Insert voice dictation at the user's current cursor position (or end if none placed)
+    let start = currentText.length;
+    let end = currentText.length;
+    if (ta && document.activeElement === ta && ta.selectionStart !== null) {
+      start = ta.selectionStart;
+      end = ta.selectionEnd ?? start;
+    } else if (savedPos) {
+      start = Math.min(savedPos.start, currentText.length);
+      end = Math.min(Math.max(savedPos.end, start), currentText.length);
+    }
+
+    beforeCursorRef.current = currentText.slice(0, start);
+    afterCursorRef.current = currentText.slice(end);
+    dictatedFinalRef.current = "";
     interimTextRef.current = "";
-    lastEmittedRef.current = promptRef.current;
+    lastEmittedRef.current = currentText;
+    cursorPosRef.current = { start, end: start };
+
+    // Blur textarea while speaking so tapping anywhere in the input later triggers focus & stops voice cleanly
+    ta?.blur();
+
     isListeningRef.current = true;
     setIsListening(true);
     resetSilenceTimer();
@@ -999,9 +1064,12 @@ export default function FutianRoll() {
                   e.preventDefault();
                   if (!prompt.trim()) return;
                   if (isListeningRef.current) stopListening();
-                  committedTextRef.current = "";
+                  beforeCursorRef.current = "";
+                  afterCursorRef.current = "";
+                  dictatedFinalRef.current = "";
                   interimTextRef.current = "";
                   lastEmittedRef.current = "";
+                  cursorPosRef.current = null;
                   setPrompt("");
                 }}
                 className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden pb-1.5 pl-4 pr-1.5 transition-[border-radius,padding] duration-200 ${
@@ -1015,17 +1083,38 @@ export default function FutianRoll() {
                   rows={1}
                   wrap="soft"
                   value={prompt}
+                  onFocus={() => {
+                    // Touching/focusing the text input while voice typing is active stops voice mode
+                    if (isListeningRef.current) {
+                      stopListening();
+                    }
+                    syncCursorPosFromTextarea();
+                  }}
+                  onClick={() => {
+                    if (isListeningRef.current) {
+                      stopListening();
+                    }
+                    syncCursorPosFromTextarea();
+                  }}
+                  onSelect={syncCursorPosFromTextarea}
+                  onKeyUp={syncCursorPosFromTextarea}
+                  onTouchEnd={syncCursorPosFromTextarea}
+                  onBlur={syncCursorPosFromTextarea}
                   onChange={(e) => {
                     const nextVal = e.target.value;
-                    setPrompt(nextVal);
                     if (isListeningRef.current) {
-                      committedTextRef.current = nextVal;
-                      interimTextRef.current = "";
-                      lastEmittedRef.current = nextVal;
-                      consumedResultIndexRef.current = latestResultCountRef.current;
+                      stopListening();
                     }
+                    cursorPosRef.current = {
+                      start: e.target.selectionStart ?? nextVal.length,
+                      end: e.target.selectionEnd ?? nextVal.length,
+                    };
+                    setPrompt(nextVal);
                   }}
                   onKeyDown={(e) => {
+                    if (isListeningRef.current) {
+                      stopListening();
+                    }
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       const isMobileKeyboard =
                         window.matchMedia("(pointer: coarse)").matches ||
@@ -1036,10 +1125,12 @@ export default function FutianRoll() {
                       }
                       e.preventDefault();
                       if (!prompt.trim()) return;
-                      if (isListeningRef.current) stopListening();
-                      committedTextRef.current = "";
+                      beforeCursorRef.current = "";
+                      afterCursorRef.current = "";
+                      dictatedFinalRef.current = "";
                       interimTextRef.current = "";
                       lastEmittedRef.current = "";
+                      cursorPosRef.current = null;
                       setPrompt("");
                     }
                   }}
