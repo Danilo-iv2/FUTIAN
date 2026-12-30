@@ -94,6 +94,7 @@ export default function FutianRoll() {
     if (!prompt) {
       setIsComposerExpanded(false);
       ta.style.height = "auto";
+      ta.scrollLeft = 0;
       return;
     }
 
@@ -117,7 +118,8 @@ export default function FutianRoll() {
 
     setIsComposerExpanded(shouldExpand);
 
-    // Auto-grow height up to ~6 lines (144px), then scroll smoothly
+    // Auto-grow height up to ~6 lines (144px), then scroll vertically only
+    ta.scrollLeft = 0;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
   }, [prompt, isComposerExpanded]);
@@ -476,7 +478,7 @@ export default function FutianRoll() {
                   if (!prompt.trim()) return;
                   setPrompt("");
                 }}
-                className={`liquid-glass-pill flex transition-[border-radius,padding] duration-200 ${
+                className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden transition-[border-radius,padding] duration-200 ${
                   isComposerExpanded
                     ? "flex-col items-stretch gap-2 rounded-[26px] px-4 pb-2 pt-3"
                     : "flex-row items-center gap-2 rounded-[28px] py-1.5 pl-4 pr-1.5"
@@ -485,6 +487,7 @@ export default function FutianRoll() {
                 <textarea
                   ref={textareaRef}
                   rows={1}
+                  wrap="soft"
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   onKeyDown={(e) => {
@@ -504,7 +507,7 @@ export default function FutianRoll() {
                   data-lpignore="true"
                   data-1p-ignore="true"
                   data-form-type="other"
-                  className={`max-h-36 min-w-0 resize-none overflow-y-auto bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
+                  className={`max-h-36 min-w-0 resize-none touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-transparent text-[16px] font-normal leading-[22px] text-foreground outline-none placeholder:text-foreground/45 ${
                     isComposerExpanded ? "w-full py-0.5" : "flex-1 py-2"
                   }`}
                 />
