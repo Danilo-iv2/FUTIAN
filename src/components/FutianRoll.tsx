@@ -1028,16 +1028,28 @@ export default function FutianRoll() {
 
     setTextExpanded(shouldExpand);
 
-    // Auto-grow height up to ~6 lines (144px), then scroll vertically only
-    ta.scrollLeft = 0;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 144)}px`;
+    // Auto-grow height up to ~6 lines (144px), then scroll vertically only.
+    // Measure from 0px so a stale/oversized height (e.g. after a big paste that reflowed the
+    // layout from the narrow single-line row into the full-width expanded card) never lingers.
+    const fitHeight = () => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.scrollLeft = 0;
+      el.style.height = "0px";
+      el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+    };
+    fitHeight();
+    // Re-fit once the browser has applied the new (expanded/full-width) layout
+    requestAnimationFrame(() => {
+      fitHeight();
+      scheduleMaskTracking(320);
+    });
     scheduleMaskTracking(320);
   }, [scheduleMaskTracking]);
 
   // Expand chat input into a 2-row auto-growing card before text reaches the mic button,
   // and auto-grow textarea height smoothly across multiple lines without losing focus.
-  useEffect(() => {
+  useLayoutEffect(() => {
     syncComposerLayout();
   }, [prompt, textExpanded, isListening, syncComposerLayout]);
 
