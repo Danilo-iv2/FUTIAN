@@ -1289,7 +1289,7 @@ export default function FutianRoll() {
       } else if (id === "portal") {
         window.open("https://portal.futia.edu.ng", "_blank", "noopener,noreferrer");
       } else if (id === "site") {
-        window.open("https://futian.edu.ng", "_blank", "noopener,noreferrer");
+        window.open("https://futia.edu.ng", "_blank", "noopener,noreferrer");
       } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
       }
