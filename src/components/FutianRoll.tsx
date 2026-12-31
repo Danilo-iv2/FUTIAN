@@ -2654,7 +2654,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleCopyMessage(msg)}
                           aria-label="Copy message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-black transition-colors duration-150 hover:bg-foreground/8 active:scale-95 dark:text-white"
                         >
                           {isCopied ? (
                             <svg
@@ -2693,7 +2693,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleOpenEdit(msg)}
                           aria-label="Edit message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-black transition-colors duration-150 hover:bg-foreground/8 active:scale-95 dark:text-white"
                         >
                           <svg
                             width="13.5"
