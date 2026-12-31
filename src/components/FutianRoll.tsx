@@ -129,6 +129,7 @@ interface GlobalSearchItem {
   title: string;
   subtitle: string;
   keywords: string[];
+  chatId?: string;
   messageId?: string;
 }
 
@@ -1604,6 +1605,7 @@ export default function FutianRoll() {
         window.open("https://futia.edu.ng", "_blank", "noopener,noreferrer");
       } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
+        closeMenu();
       }
     },
     [closeMenu, handleSelectTab, startNewChat]
@@ -1616,39 +1618,58 @@ export default function FutianRoll() {
   const handleSelectSearchResult = useCallback(
     (item: GlobalSearchItem) => {
       setSearchOpen(false);
-      if (item.category === "chats" && item.messageId) {
+      if (item.category === "chats") {
         handleSelectTab("chat");
+        // Always straighten the main page back to full screen when jumping to a result
+        closeMenu();
+
+        if (item.chatId && item.chatId !== activeChatId) {
+          const targetSession = sessions.find((s) => s.id === item.chatId);
+          if (targetSession) {
+            setActiveChatId(targetSession.id);
+            setMessages(targetSession.messages);
+            setIsChatPinned(targetSession.pinned);
+          }
+        }
+
         const targetId = item.messageId;
-        requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLElement>(
-            `[data-chat-msg-id="${targetId}"]`
-          );
-          if (el) {
-            el.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
-          setHighlightedMessageId(targetId);
-          if (pulseTimerRef.current !== null) {
-            window.clearTimeout(pulseTimerRef.current);
-          }
-          pulseTimerRef.current = window.setTimeout(() => {
-            setHighlightedMessageId((curr) => (curr === targetId ? null : curr));
-            pulseTimerRef.current = null;
-          }, 1000);
-        });
+        if (targetId) {
+          window.setTimeout(() => {
+            const el = document.querySelector<HTMLElement>(
+              `[data-chat-msg-id="${targetId}"]`
+            );
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+            setHighlightedMessageId(targetId);
+            if (pulseTimerRef.current !== null) {
+              window.clearTimeout(pulseTimerRef.current);
+            }
+            pulseTimerRef.current = window.setTimeout(() => {
+              setHighlightedMessageId((curr) => (curr === targetId ? null : curr));
+              pulseTimerRef.current = null;
+            }, 1400);
+          }, 120);
+        }
       } else if (item.category === "library") {
         setActiveMenuItem("library");
         handleSelectTab("library");
+        closeMenu();
       } else if (item.category === "updates") {
         setActiveMenuItem("update");
         handleSelectTab("update");
+        closeMenu();
       } else if (item.category === "map") {
         setActiveMenuItem("map");
         handleSelectTab("map");
+        closeMenu();
       } else if (item.category === "settings") {
         setActiveMenuItem("settings");
+        setSettingsSection(null);
+        setSettingsOpen(true);
       }
     },
-    [handleSelectTab]
+    [activeChatId, closeMenu, handleSelectTab, sessions]
   );
 
   // Auto-focus search input when Global Search modal opens
@@ -3229,14 +3250,33 @@ export default function FutianRoll() {
       {searchOpen && (() => {
         const q = searchQuery.trim().toLowerCase();
 
-        const chatItems: GlobalSearchItem[] = messages.map((m, idx) => ({
-          id: `chat-${m.id}`,
-          category: "chats",
-          title: m.text.length > 72 ? `${m.text.slice(0, 72)}…` : m.text,
-          subtitle: `Current chat · Message #${idx + 1}`,
-          keywords: [m.text],
-          messageId: m.id,
-        }));
+        const chatItems: GlobalSearchItem[] = [];
+        if (sessions.length > 0) {
+          sessions.forEach((session) => {
+            session.messages.forEach((m, idx) => {
+              chatItems.push({
+                id: `chat-${session.id}-${m.id}`,
+                category: "chats",
+                title: m.text.length > 72 ? `${m.text.slice(0, 72)}…` : m.text,
+                subtitle: `${session.title} · Message #${idx + 1}`,
+                keywords: [m.text, session.title],
+                chatId: session.id,
+                messageId: m.id,
+              });
+            });
+          });
+        } else {
+          messages.forEach((m, idx) => {
+            chatItems.push({
+              id: `chat-${m.id}`,
+              category: "chats",
+              title: m.text.length > 72 ? `${m.text.slice(0, 72)}…` : m.text,
+              subtitle: `Current chat · Message #${idx + 1}`,
+              keywords: [m.text],
+              messageId: m.id,
+            });
+          });
+        }
 
         const allItems = [...chatItems];
         const filtered = allItems.filter((item) => {
