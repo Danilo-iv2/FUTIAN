@@ -2838,7 +2838,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleCopyMessage(msg)}
                           aria-label="Copy message"
-                          className="action-btn-contrast flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium transition-colors duration-150 hover:bg-foreground/8 active:scale-95"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
                         >
                           {isCopied ? (
                             <svg
@@ -2877,7 +2877,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleOpenEdit(msg)}
                           aria-label="Edit message"
-                          className="action-btn-contrast flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium transition-colors duration-150 hover:bg-foreground/8 active:scale-95"
+                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
                         >
                           <svg
                             width="13.5"
@@ -2908,10 +2908,8 @@ export default function FutianRoll() {
           {/* Foreground thick bold FUTIAN rolling text (softens in opacity once a chat starts) */}
           <div
             ref={wordMaskRef}
-            className="pointer-events-none relative z-[15] flex items-center justify-center transition-opacity duration-300 ease-out"
+            className="pointer-events-none relative z-[5] flex items-center justify-center transition-opacity duration-300 ease-out"
             style={{
-              color: "#ffffff",
-              mixBlendMode: "difference",
               opacity: messages.length > 0 ? 0.22 : 1,
             }}
           >
