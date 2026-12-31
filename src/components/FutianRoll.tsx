@@ -36,6 +36,20 @@ interface ChatMessage {
   text: string;
 }
 
+interface ChatSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
+function makeChatTitle(text: string): string {
+  const oneLine = text.replace(/\s+/g, " ").trim();
+  if (!oneLine) return "New Chat";
+  return oneLine.length > 42 ? `${oneLine.slice(0, 42)}…` : oneLine;
+}
+
 type SearchFilter = "all" | "chats" | "library" | "updates" | "map" | "settings";
 type SearchCategory = Exclude<SearchFilter, "all">;
 
@@ -443,6 +457,14 @@ export default function FutianRoll() {
   const [tabSquish, setTabSquish] = useState({ key: 0, x: 1.3, y: 0.8 });
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyMenuChatId, setHistoryMenuChatId] = useState<string | null>(null);
+  const [renamingChat, setRenamingChat] = useState<ChatSession | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [deletingChat, setDeletingChat] = useState<ChatSession | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -852,12 +874,39 @@ export default function FutianRoll() {
     if (!trimmed) return;
     if (isListeningRef.current) stopListening();
 
-    const id =
+    const msgId =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    setMessages((prev) => [...prev, { id, text: trimmed }]);
+    const newMsg: ChatMessage = { id: msgId, text: trimmed };
+    const nextMessages = [...messages, newMsg];
+    setMessages(nextMessages);
+
+    if (activeChatId) {
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeChatId
+            ? { ...s, messages: nextMessages, updatedAt: Date.now() }
+            : s
+        )
+      );
+    } else {
+      const chatId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const newSession: ChatSession = {
+        id: chatId,
+        title: makeChatTitle(trimmed),
+        pinned: isChatPinned,
+        updatedAt: Date.now(),
+        messages: nextMessages,
+      };
+      setActiveChatId(chatId);
+      setSessions((prev) => [newSession, ...prev]);
+    }
+
     beforeCursorRef.current = "";
     afterCursorRef.current = "";
     dictatedFinalRef.current = "";
@@ -866,7 +915,7 @@ export default function FutianRoll() {
     lastEmittedRef.current = "";
     cursorPosRef.current = null;
     setPrompt("");
-  }, [stopListening]);
+  }, [activeChatId, isChatPinned, messages, stopListening]);
 
   const handleCopyMessage = useCallback((msg: ChatMessage) => {
     const finishCopied = () => {
@@ -930,12 +979,22 @@ export default function FutianRoll() {
     if (!editingMessage) return;
     const trimmed = editDraft.trim();
     if (!trimmed) return;
-    setMessages((prev) =>
-      prev.map((m) => (m.id === editingMessage.id ? { ...m, text: trimmed } : m))
+    const nextMessages = messages.map((m) =>
+      m.id === editingMessage.id ? { ...m, text: trimmed } : m
     );
+    setMessages(nextMessages);
+    if (activeChatId) {
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeChatId
+            ? { ...s, messages: nextMessages, updatedAt: Date.now() }
+            : s
+        )
+      );
+    }
     setEditingMessage(null);
     setEditDraft("");
-  }, [editingMessage, editDraft]);
+  }, [activeChatId, editingMessage, editDraft, messages]);
 
   useEffect(() => {
     return () => {
@@ -1349,6 +1408,7 @@ export default function FutianRoll() {
     if (isListeningRef.current) {
       stopListening();
     }
+    setActiveChatId(null);
     setMessages([]);
     setPrompt("");
     setEditingMessage(null);
@@ -1363,6 +1423,77 @@ export default function FutianRoll() {
     lastEmittedRef.current = "";
     cursorPosRef.current = null;
   }, [stopListening]);
+
+  const handleOpenChatSession = useCallback(
+    (session: ChatSession) => {
+      if (isListeningRef.current) stopListening();
+      setActiveChatId(session.id);
+      setMessages(session.messages);
+      setIsChatPinned(session.pinned);
+      setPrompt("");
+      setChatMenuOpen(false);
+      setHistoryMenuChatId(null);
+      setHistoryOpen(false);
+      handleSelectTab("chat");
+      closeMenu();
+    },
+    [closeMenu, handleSelectTab, stopListening]
+  );
+
+  const handleTogglePinChat = useCallback(
+    (chatId: string) => {
+      setSessions((prev) =>
+        prev.map((s) => (s.id === chatId ? { ...s, pinned: !s.pinned } : s))
+      );
+      if (chatId === activeChatId) {
+        setIsChatPinned((prev) => !prev);
+      }
+      setHistoryMenuChatId(null);
+    },
+    [activeChatId]
+  );
+
+  const handleOpenRenameChat = useCallback((session: ChatSession) => {
+    setHistoryMenuChatId(null);
+    setChatMenuOpen(false);
+    setRenamingChat(session);
+    setRenameDraft(session.title);
+  }, []);
+
+  const handleSaveRenameChat = useCallback(() => {
+    if (!renamingChat) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) return;
+    setSessions((prev) =>
+      prev.map((s) => (s.id === renamingChat.id ? { ...s, title: trimmed } : s))
+    );
+    setRenamingChat(null);
+    setRenameDraft("");
+  }, [renameDraft, renamingChat]);
+
+  const handleConfirmDeleteChat = useCallback(() => {
+    if (!deletingChat) return;
+    const targetId = deletingChat.id;
+    setSessions((prev) => prev.filter((s) => s.id !== targetId));
+    if (targetId === activeChatId) {
+      startNewChat();
+    }
+    setDeletingChat(null);
+    setHistoryMenuChatId(null);
+  }, [activeChatId, deletingChat, startNewChat]);
+
+  const handleCloseHistory = useCallback(() => {
+    setHistoryMenuChatId(null);
+    setHistoryOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!renamingChat) return;
+    requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
+  }, [renamingChat]);
 
   // Load saved theme preference once on mount & apply to <html data-theme="...">
   useEffect(() => {
@@ -1401,6 +1532,10 @@ export default function FutianRoll() {
       if (id === "search") {
         // Keep side menu open and tilted exactly as it is while Global Search opens on top
         setSearchOpen(true);
+      } else if (id === "chat-history") {
+        // Keep side menu open and tilted while Chat History modal opens on top
+        setHistoryMenuChatId(null);
+        setHistoryOpen(true);
       } else if (id === "settings") {
         // Keep side menu open and tilted while Settings and More modal opens on top
         setSettingsSection(null);
@@ -1549,8 +1684,17 @@ export default function FutianRoll() {
         return;
       }
       if (e.key === "Escape") {
-        if (editingMessage) {
+        if (renamingChat) {
+          setRenamingChat(null);
+          setRenameDraft("");
+        } else if (deletingChat) {
+          setDeletingChat(null);
+        } else if (historyMenuChatId) {
+          setHistoryMenuChatId(null);
+        } else if (editingMessage) {
           handleCancelEdit();
+        } else if (historyOpen) {
+          handleCloseHistory();
         } else if (settingsOpen) {
           handleCloseSettings();
         } else if (searchOpen) {
@@ -1565,7 +1709,7 @@ export default function FutianRoll() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, editingMessage, settingsOpen, searchOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseSettings]);
+  }, [menuOpen, editingMessage, renamingChat, deletingChat, historyMenuChatId, historyOpen, settingsOpen, searchOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseHistory, handleCloseSettings]);
 
   useEffect(() => {
     setGlassMaps(
@@ -2265,7 +2409,11 @@ export default function FutianRoll() {
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setIsChatPinned((prev) => !prev);
+                        if (activeChatId) {
+                          handleTogglePinChat(activeChatId);
+                        } else {
+                          setIsChatPinned((prev) => !prev);
+                        }
                         setChatMenuOpen(false);
                       }}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
@@ -2294,7 +2442,14 @@ export default function FutianRoll() {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => setChatMenuOpen(false)}
+                      onClick={() => {
+                        const activeSession = sessions.find((s) => s.id === activeChatId);
+                        if (activeSession) {
+                          handleOpenRenameChat(activeSession);
+                        } else {
+                          setChatMenuOpen(false);
+                        }
+                      }}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
                     >
                       <svg
@@ -3369,9 +3524,9 @@ export default function FutianRoll() {
                       Delete all chat history
                     </p>
                     <p className="mt-0.5 text-[12.5px] text-foreground/55">
-                      {messages.length > 0
-                        ? `Remove ${messages.length} temporary ${
-                            messages.length === 1 ? "message" : "messages"
+                      {sessions.length > 0 || messages.length > 0
+                        ? `Remove all ${sessions.length || 1} saved temporary ${
+                            (sessions.length || 1) === 1 ? "chat" : "chats"
                           } from this session.`
                         : "No temporary chat messages to delete right now."}
                     </p>
@@ -3389,6 +3544,7 @@ export default function FutianRoll() {
                       <button
                         type="button"
                         onClick={() => {
+                          setSessions([]);
                           startNewChat();
                           setConfirmClearAll(false);
                         }}
@@ -3400,7 +3556,7 @@ export default function FutianRoll() {
                   ) : (
                     <button
                       type="button"
-                      disabled={messages.length === 0}
+                      disabled={sessions.length === 0 && messages.length === 0}
                       onClick={() => setConfirmClearAll(true)}
                       className="danger-text shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-4 py-1.5 text-[12.5px] font-medium transition-all hover:bg-red-500/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                     >
@@ -3538,6 +3694,345 @@ export default function FutianRoll() {
           </div>
         );
       })()}
+
+      {/* Chat History Liquid Glass modal (keeps side menu open & tilted underneath) */}
+      {historyOpen && (() => {
+        const sortedSessions = [...sessions].sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        });
+        const menuSession = historyMenuChatId
+          ? sessions.find((s) => s.id === historyMenuChatId) ?? null
+          : null;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chat History"
+            onClick={handleCloseHistory}
+            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]"
+            style={{
+              top: "var(--vvt, 0px)",
+              height: "var(--vvh, 100dvh)",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex max-h-[min(78%,540px)] w-full max-w-[460px] flex-col overflow-hidden rounded-[26px] text-foreground"
+            >
+              {/* Header */}
+              <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-5 py-4">
+                <h2 className="text-[18px] font-bold tracking-tight text-foreground">
+                  Chat History
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleCloseHistory}
+                  className="cursor-pointer rounded-full px-2.5 py-1 text-[14px] font-medium text-foreground/65 transition-colors hover:bg-foreground/8 hover:text-foreground active:scale-95"
+                >
+                  Close
+                </button>
+              </div>
+
+              {/* Conversation list */}
+              <div className="composer-scroll min-h-[200px] flex-1 overflow-y-auto px-3 py-3">
+                {sortedSessions.length === 0 ? (
+                  <div className="flex h-full min-h-[176px] flex-col items-center justify-center px-6 text-center">
+                    <p className="text-[14px] font-medium text-foreground/75">
+                      No chat history yet
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-foreground/50">
+                      Start a conversation and it will show up here for this session.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {sortedSessions.map((session) => {
+                      const isActive = session.id === activeChatId;
+                      return (
+                        <div
+                          key={session.id}
+                          className={`group flex items-center gap-2 rounded-[16px] border px-3 py-2.5 transition-colors duration-150 ${
+                            isActive
+                              ? "border-foreground/20 bg-foreground/8"
+                              : "border-transparent hover:bg-foreground/6"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleOpenChatSession(session)}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                          >
+                            {session.pinned && (
+                              <span
+                                aria-label="Pinned"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center text-foreground/75"
+                              >
+                                <svg
+                                  width="14"
+                                  height="14"
+                                  viewBox="0 0 24 24"
+                                  fill="currentColor"
+                                  stroke="currentColor"
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M15.5 4.5 11 9c-1.6-.4-3.5.1-4.8 1.4l7.4 7.4c1.3-1.3 1.8-3.2 1.4-4.8l4.5-4.5" />
+                                  <path d="m14.5 3.5 6 6" />
+                                  <path d="M9.9 14.1 4 20" />
+                                </svg>
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[14px] font-medium text-foreground">
+                                {session.title}
+                              </span>
+                              <span className="block text-[11.5px] text-foreground/50">
+                                {session.messages.length}{" "}
+                                {session.messages.length === 1 ? "message" : "messages"}
+                                {isActive ? " · Active" : ""}
+                              </span>
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-label={`Options for ${session.title}`}
+                            onClick={() => setHistoryMenuChatId(session.id)}
+                            className="liquid-glass-chip flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground/75 transition-transform duration-150 hover:text-foreground active:scale-95"
+                          >
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 24 24"
+                              fill="currentColor"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="5.5" r="1.75" />
+                              <circle cx="12" cy="12" r="1.75" />
+                              <circle cx="12" cy="18.5" r="1.75" />
+                            </svg>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Sub-modal for Pin / Rename / Delete actions */}
+            {menuSession && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Chat actions"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHistoryMenuChatId(null);
+                }}
+                className="fixed inset-0 z-[55] flex items-center justify-center bg-black/28 px-4 backdrop-blur-[4px]"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="liquid-glass-strong edit-modal-enter w-full max-w-[290px] rounded-[24px] p-2 text-foreground"
+                >
+                  <div className="mb-1.5 border-b border-border-subtle px-3 pb-2 pt-1.5">
+                    <p className="truncate text-[13.5px] font-semibold text-foreground">
+                      {menuSession.title}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePinChat(menuSession.id)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-[14px] font-medium text-foreground/90 transition-colors hover:bg-foreground/8 active:scale-[0.98]"
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill={menuSession.pinned ? "currentColor" : "none"}
+                        d="M15.5 4.5 11 9c-1.6-.4-3.5.1-4.8 1.4l7.4 7.4c1.3-1.3 1.8-3.2 1.4-4.8l4.5-4.5"
+                      />
+                      <path d="m14.5 3.5 6 6" />
+                      <path d="M9.9 14.1 4 20" />
+                    </svg>
+                    <span>{menuSession.pinned ? "Unpin" : "Pin"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenRenameChat(menuSession)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-[14px] font-medium text-foreground/90 transition-colors hover:bg-foreground/8 active:scale-[0.98]"
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                    <span>Rename</span>
+                  </button>
+
+                  <div className="my-1 h-px bg-border-subtle" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryMenuChatId(null);
+                      setDeletingChat(menuSession);
+                    }}
+                    className="danger-text flex w-full cursor-pointer items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-[14px] font-medium transition-colors hover:bg-red-500/10 active:scale-[0.98]"
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 6h18" />
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      <line x1="10" y1="11" x2="10" y2="17" />
+                      <line x1="14" y1="11" x2="14" y2="17" />
+                    </svg>
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Rename Chat sub-modal */}
+      {renamingChat && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rename chat"
+          onClick={() => {
+            setRenamingChat(null);
+            setRenameDraft("");
+          }}
+          className="fixed inset-x-0 z-[60] flex items-center justify-center bg-black/32 px-4 backdrop-blur-[5px]"
+          style={{
+            top: "var(--vvt, 0px)",
+            height: "var(--vvh, 100dvh)",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong edit-modal-enter w-full max-w-[380px] rounded-[26px] p-4 text-foreground"
+          >
+            <h3 className="mb-3 px-1 text-[15px] font-semibold tracking-tight text-foreground">
+              Rename chat
+            </h3>
+            <input
+              ref={renameInputRef}
+              type="text"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveRenameChat();
+                }
+              }}
+              aria-label="Chat title"
+              className="w-full rounded-2xl border border-border-subtle bg-background/55 px-3.5 py-2.5 text-[15px] text-foreground outline-none focus:border-foreground/25"
+            />
+            <div className="mt-3.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRenamingChat(null);
+                  setRenameDraft("");
+                }}
+                className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13.5px] font-medium text-foreground/85 transition-transform active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!renameDraft.trim()}
+                onClick={handleSaveRenameChat}
+                className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13.5px] font-medium text-background transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Chat confirmation sub-modal */}
+      {deletingChat && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete chat"
+          onClick={() => setDeletingChat(null)}
+          className="fixed inset-x-0 z-[60] flex items-center justify-center bg-black/32 px-4 backdrop-blur-[5px]"
+          style={{
+            top: "var(--vvt, 0px)",
+            height: "var(--vvh, 100dvh)",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong edit-modal-enter w-full max-w-[360px] rounded-[26px] p-5 text-foreground"
+          >
+            <h3 className="text-[16px] font-semibold tracking-tight text-foreground">
+              Delete chat?
+            </h3>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-foreground/60">
+              &ldquo;{deletingChat.title}&rdquo; will be removed from your session chat history.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingChat(null)}
+                className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13.5px] font-medium text-foreground/85 transition-transform active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteChat}
+                className="cursor-pointer rounded-full bg-red-600 px-4 py-2 text-[13.5px] font-medium text-white transition-transform hover:bg-red-700 active:scale-95"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Small Liquid Glass modal for editing a sent chat bubble */}
       {editingMessage && (
