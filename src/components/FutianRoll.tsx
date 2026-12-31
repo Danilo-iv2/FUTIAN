@@ -2994,7 +2994,7 @@ export default function FutianRoll() {
             aria-modal="true"
             aria-label="Global Search"
             onClick={handleCloseSearch}
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/28 px-3.5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 backdrop-blur-[5px] sm:pt-[10vh]"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/28 px-3.5 py-4 backdrop-blur-[5px]"
           >
             <div
               onClick={(e) => e.stopPropagation()}
