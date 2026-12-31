@@ -57,93 +57,6 @@ const SEARCH_FILTERS: { id: SearchFilter; label: string }[] = [
   { id: "settings", label: "Settings" },
 ];
 
-const STATIC_SEARCH_ITEMS: GlobalSearchItem[] = [
-  {
-    id: "lib-materials",
-    category: "library",
-    title: "Course Materials & Past Questions",
-    subtitle: "Browse study handouts, slides, and past exams in Library",
-    keywords: ["library", "books", "pdf", "notes", "past questions", "courses", "study", "materials"],
-  },
-  {
-    id: "lib-saved",
-    category: "library",
-    title: "Saved Documents",
-    subtitle: "View your bookmarked files and downloads",
-    keywords: ["library", "saved", "bookmarks", "files", "documents", "downloads"],
-  },
-  {
-    id: "upd-campus",
-    category: "updates",
-    title: "Campus Announcements",
-    subtitle: "Latest news and official notices from FUTIA",
-    keywords: ["updates", "news", "announcements", "notices", "campus", "futia"],
-  },
-  {
-    id: "upd-calendar",
-    category: "updates",
-    title: "Academic Calendar & Deadlines",
-    subtitle: "Semester dates, registration windows, and exam schedules",
-    keywords: ["updates", "calendar", "exams", "deadlines", "schedule", "semester", "registration"],
-  },
-  {
-    id: "map-campus",
-    category: "map",
-    title: "Campus Map & Buildings",
-    subtitle: "Explore faculties, departments, and walkways",
-    keywords: ["map", "campus", "buildings", "faculties", "departments", "directions", "location"],
-  },
-  {
-    id: "map-halls",
-    category: "map",
-    title: "Lecture Halls & Landmarks",
-    subtitle: "Find lecture theatres, labs, hostels, and offices",
-    keywords: ["map", "lecture", "halls", "labs", "hostels", "library", "offices", "landmarks"],
-  },
-  {
-    id: "set-appearance",
-    category: "settings",
-    title: "Appearance",
-    subtitle: "System light & dark theme, display and Liquid Glass",
-    keywords: ["settings", "appearance", "theme", "dark", "light", "mode", "display", "color", "glass"],
-  },
-  {
-    id: "set-security",
-    category: "settings",
-    title: "Security",
-    subtitle: "Password, two-factor authentication, active sessions",
-    keywords: ["settings", "security", "password", "2fa", "login", "sessions", "protection"],
-  },
-  {
-    id: "set-notifications",
-    category: "settings",
-    title: "Notifications",
-    subtitle: "Update alerts, chat reminders, and sound preferences",
-    keywords: ["settings", "notifications", "alerts", "push", "sounds", "reminders"],
-  },
-  {
-    id: "set-voice",
-    category: "settings",
-    title: "Voice & Audio",
-    subtitle: "Speech-to-text microphone and language settings",
-    keywords: ["settings", "voice", "audio", "mic", "microphone", "speech", "dictation"],
-  },
-  {
-    id: "set-account",
-    category: "settings",
-    title: "Account & Profile",
-    subtitle: "Manage your student profile, sign in, or sign up",
-    keywords: ["settings", "account", "profile", "student", "email", "sign up", "login"],
-  },
-  {
-    id: "set-privacy",
-    category: "settings",
-    title: "Privacy & Data",
-    subtitle: "Temporary chats, history retention, and data controls",
-    keywords: ["settings", "privacy", "data", "history", "clear", "delete", "temporary"],
-  },
-];
-
 const SEARCH_CATEGORY_LABELS: Record<SearchCategory, string> = {
   chats: "Chats",
   library: "Library",
@@ -3008,7 +2921,7 @@ export default function FutianRoll() {
           messageId: m.id,
         }));
 
-        const allItems = [...chatItems, ...STATIC_SEARCH_ITEMS];
+        const allItems = [...chatItems];
         const filtered = allItems.filter((item) => {
           if (searchFilter !== "all" && item.category !== searchFilter) return false;
           if (!q) return true;
@@ -3170,20 +3083,15 @@ export default function FutianRoll() {
               </div>
 
               {/* Grouped search results */}
-              <div className="composer-scroll flex-1 overflow-y-auto px-2.5 py-2">
+              <div className="composer-scroll min-h-[180px] flex-1 overflow-y-auto px-2.5 py-2">
                 {grouped.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-12 text-center">
-                    <p className="text-[14.5px] font-medium text-foreground/80">
-                      {searchFilter === "chats" && messages.length === 0 && !q
-                        ? "No chat messages yet"
-                        : `No results for "${searchQuery.trim()}"`}
-                    </p>
-                    <p className="text-[12.5px] text-foreground/50">
-                      {searchFilter === "chats" && messages.length === 0 && !q
-                        ? "Send a message in Chat and it will appear here instantly."
-                        : "Try a different keyword or switch to All."}
-                    </p>
-                  </div>
+                  q ? (
+                    <div className="flex items-center justify-center px-4 py-12 text-center">
+                      <p className="text-[14px] text-foreground/50">
+                        No results for &ldquo;{searchQuery.trim()}&rdquo;
+                      </p>
+                    </div>
+                  ) : null
                 ) : (
                   <div className="flex flex-col gap-3 pb-1">
                     {grouped.map((group) => (
