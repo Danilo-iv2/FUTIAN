@@ -1042,6 +1042,7 @@ export default function FutianRoll() {
     const currentPrompt = promptRef.current;
     if (!currentPrompt) {
       setTextExpanded(false);
+      ta.style.overflowY = "hidden";
       ta.style.height = "auto";
       ta.scrollLeft = 0;
       scheduleMaskTracking(320);
@@ -1071,14 +1072,21 @@ export default function FutianRoll() {
     setTextExpanded(shouldExpand);
 
     // Auto-grow height up to ~6 lines (144px), then scroll vertically only.
-    // Measure from 0px so a stale/oversized height (e.g. after a big paste that reflowed the
-    // layout from the narrow single-line row into the full-width expanded card) never lingers.
+    // Hide overflow while measuring so a temporary scrollbar never shrinks clientWidth and
+    // causes false extra line-wraps (which would leave a blank empty line below the text).
     const fitHeight = () => {
       const el = textareaRef.current;
       if (!el) return;
       el.scrollLeft = 0;
+      el.style.overflowY = "hidden";
       el.style.height = "0px";
-      el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+      const measured = el.scrollHeight;
+      if (measured > 144) {
+        el.style.height = "144px";
+        el.style.overflowY = "auto";
+      } else {
+        el.style.height = `${measured}px`;
+      }
     };
     fitHeight();
     // Re-fit once the browser has applied the new (expanded/full-width) layout
