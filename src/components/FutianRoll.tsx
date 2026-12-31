@@ -44,10 +44,62 @@ interface ChatSession {
   messages: ChatMessage[];
 }
 
+const TITLE_FILLER_RE =
+  /^(?:(?:hi|hello|hey|yo|sup|good\s+(?:morning|afternoon|evening)|futian|please|kindly|can\s+you|could\s+you|would\s+you|will\s+you|i\s+want\s+(?:to|you\s+to)|i\s+need\s+(?:to|help\s+with|you\s+to)|help\s+me(?:\s+(?:to|with))?|tell\s+me(?:\s+about)?|show\s+me|explain(?:\s+to\s+me)?|what\s+is|what\s+are|how\s+(?:do\s+i|to|can\s+i)|give\s+me|write(?:\s+me)?|create(?:\s+me)?)\b[\s,.:;!?-]*)+/i;
+
+const TITLE_SMALL_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "as",
+  "at",
+  "but",
+  "by",
+  "for",
+  "from",
+  "in",
+  "into",
+  "of",
+  "on",
+  "or",
+  "the",
+  "to",
+  "with",
+]);
+
 function makeChatTitle(text: string): string {
-  const oneLine = text.replace(/\s+/g, " ").trim();
-  if (!oneLine) return "New Chat";
-  return oneLine.length > 42 ? `${oneLine.slice(0, 42)}…` : oneLine;
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "New Chat";
+
+  if (/^(?:hi|hello|hey|yo|sup|hola|howdy)[!.,?\s]*$/i.test(cleaned)) {
+    return "Quick Greeting";
+  }
+  if (/^good\s+morning[!.,?\s]*$/i.test(cleaned)) return "Morning Check-in";
+  if (/^good\s+afternoon[!.,?\s]*$/i.test(cleaned)) return "Afternoon Check-in";
+  if (/^good\s+evening[!.,?\s]*$/i.test(cleaned)) return "Evening Check-in";
+
+  const stripped = cleaned.replace(TITLE_FILLER_RE, "").trim() || cleaned;
+  const firstClause = stripped.split(/[.!?\n;]/)[0]?.trim() || stripped;
+  const words = firstClause
+    .replace(/^[,:\-\s]+|[,:\-\s]+$/g, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5);
+
+  if (words.length === 0) return "New Chat";
+
+  const title = words
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && idx < words.length - 1 && TITLE_SMALL_WORDS.has(lower)) {
+        return lower;
+      }
+      if (/^[A-Z0-9]{2,}$/.test(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
+
+  return title.length > 38 ? `${title.slice(0, 38).trimEnd()}…` : title;
 }
 
 type SearchFilter = "all" | "chats" | "library" | "updates" | "map" | "settings";
