@@ -2833,12 +2833,12 @@ export default function FutianRoll() {
                         {msg.text}
                       </div>
 
-                      <div className="flex items-center gap-1 pr-1">
+                      <div className="flex items-center gap-1.5 pr-0.5">
                         <button
                           type="button"
                           onClick={() => handleCopyMessage(msg)}
                           aria-label="Copy message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                          className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
                         >
                           {isCopied ? (
                             <svg
@@ -2877,7 +2877,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleOpenEdit(msg)}
                           aria-label="Edit message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-foreground/55 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-95"
+                          className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
                         >
                           <svg
                             width="13.5"
@@ -2910,7 +2910,7 @@ export default function FutianRoll() {
             ref={wordMaskRef}
             className="pointer-events-none relative z-[5] flex items-center justify-center transition-opacity duration-300 ease-out"
             style={{
-              opacity: messages.length > 0 ? 0.22 : 1,
+              opacity: messages.length > 0 ? 0.14 : 1,
             }}
           >
             <div
