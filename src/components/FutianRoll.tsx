@@ -1261,12 +1261,23 @@ export default function FutianRoll() {
   }, []);
 
   const startNewChat = useCallback(() => {
+    if (isListeningRef.current) {
+      stopListening();
+    }
     setMessages([]);
+    setPrompt("");
     setEditingMessage(null);
     setEditDraft("");
     setChatMenuOpen(false);
     setIsChatPinned(false);
-  }, []);
+    beforeCursorRef.current = "";
+    afterCursorRef.current = "";
+    dictatedFinalRef.current = "";
+    sessionFinalRef.current = "";
+    interimTextRef.current = "";
+    lastEmittedRef.current = "";
+    cursorPosRef.current = null;
+  }, [stopListening]);
 
   const handleSelectMenuItem = useCallback(
     (id: SideMenuId) => {
@@ -1274,11 +1285,16 @@ export default function FutianRoll() {
       if (id === "new-chat") {
         startNewChat();
         handleSelectTab("chat");
+        closeMenu();
+      } else if (id === "portal") {
+        window.open("https://portal.futia.edu.ng", "_blank", "noopener,noreferrer");
+      } else if (id === "site") {
+        window.open("https://futian.edu.ng", "_blank", "noopener,noreferrer");
       } else if (id === "library" || id === "update" || id === "map") {
         handleSelectTab(id);
       }
     },
-    [handleSelectTab, startNewChat]
+    [closeMenu, handleSelectTab, startNewChat]
   );
 
   const toggleMenu = useCallback(() => {
