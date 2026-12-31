@@ -150,6 +150,49 @@ const SEARCH_CATEGORY_LABELS: Record<SearchCategory, string> = {
   settings: "Settings",
 };
 
+function renderFindHighlightedText(
+  text: string,
+  query: string,
+  activeOccurrenceIndex: number | null
+) {
+  const q = query.trim();
+  if (!q) return text;
+  const lower = text.toLowerCase();
+  const qLower = q.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let occurrence = 0;
+
+  while (cursor < text.length) {
+    const idx = lower.indexOf(qLower, cursor);
+    if (idx === -1) {
+      parts.push(text.slice(cursor));
+      break;
+    }
+    if (idx > cursor) {
+      parts.push(text.slice(cursor, idx));
+    }
+    const isActive = activeOccurrenceIndex === occurrence;
+    parts.push(
+      <mark
+        key={`${idx}-${occurrence}`}
+        data-find-active={isActive ? "true" : undefined}
+        className={`rounded-[4px] px-[1px] transition-colors ${
+          isActive
+            ? "bg-amber-400/90 text-black"
+            : "bg-amber-300/35 text-foreground"
+        }`}
+      >
+        {text.slice(idx, idx + q.length)}
+      </mark>
+    );
+    cursor = idx + q.length;
+    occurrence += 1;
+  }
+
+  return parts;
+}
+
 function renderHighlightedText(text: string, query: string) {
   const q = query.trim();
   if (!q) return text;
@@ -519,6 +562,10 @@ export default function FutianRoll() {
   const [renameDraft, setRenameDraft] = useState("");
   const [deletingChat, setDeletingChat] = useState<ChatSession | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const [findInChatOpen, setFindInChatOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatchIndex, setFindMatchIndex] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -1469,6 +1516,9 @@ export default function FutianRoll() {
     setEditDraft("");
     setChatMenuOpen(false);
     setIsChatPinned(false);
+    setFindInChatOpen(false);
+    setFindQuery("");
+    setFindMatchIndex(0);
     beforeCursorRef.current = "";
     afterCursorRef.current = "";
     dictatedFinalRef.current = "";
@@ -1548,6 +1598,66 @@ export default function FutianRoll() {
       renameInputRef.current?.select();
     });
   }, [renamingChat]);
+
+  // Compute all inline matches for "Find in chat"
+  const findMatches = (() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!findInChatOpen || !q) return [] as { msgId: string; occurrence: number }[];
+    const list: { msgId: string; occurrence: number }[] = [];
+    for (const msg of messages) {
+      const lower = msg.text.toLowerCase();
+      let cursor = 0;
+      let occurrence = 0;
+      while (cursor < lower.length) {
+        const idx = lower.indexOf(q, cursor);
+        if (idx === -1) break;
+        list.push({ msgId: msg.id, occurrence });
+        cursor = idx + q.length;
+        occurrence += 1;
+      }
+    }
+    return list;
+  })();
+
+  const safeFindMatchIndex =
+    findMatches.length > 0 ? findMatchIndex % findMatches.length : 0;
+  const activeFindMatch = findMatches[safeFindMatchIndex] ?? null;
+
+  useEffect(() => {
+    if (!findInChatOpen) return;
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus();
+    });
+  }, [findInChatOpen]);
+
+  useEffect(() => {
+    if (!findInChatOpen || !activeFindMatch) return;
+    requestAnimationFrame(() => {
+      const activeMark = document.querySelector<HTMLElement>(
+        '[data-find-active="true"]'
+      );
+      if (activeMark) {
+        activeMark.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+  }, [findInChatOpen, activeFindMatch?.msgId, activeFindMatch?.occurrence]);
+
+  const handleCloseFindInChat = useCallback(() => {
+    setFindInChatOpen(false);
+    setFindQuery("");
+    setFindMatchIndex(0);
+  }, []);
+
+  const handleStepFindMatch = useCallback(
+    (delta: number) => {
+      if (findMatches.length === 0) return;
+      setFindMatchIndex((prev) => {
+        const len = findMatches.length;
+        return ((prev + delta) % len + len) % len;
+      });
+    },
+    [findMatches.length]
+  );
 
   // Load saved theme preference once on mount & apply to <html data-theme="...">
   useEffect(() => {
@@ -1774,6 +1884,8 @@ export default function FutianRoll() {
         } else if (searchOpen) {
           // Close only Global Search so the side menu stays open & tilted as it was
           setSearchOpen(false);
+        } else if (findInChatOpen) {
+          handleCloseFindInChat();
         } else if (chatMenuOpen) {
           setChatMenuOpen(false);
         } else if (menuOpen) {
@@ -1783,7 +1895,7 @@ export default function FutianRoll() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, editingMessage, renamingChat, deletingChat, historyMenuChatId, historyOpen, settingsOpen, searchOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseHistory, handleCloseSettings]);
+  }, [menuOpen, editingMessage, renamingChat, deletingChat, historyMenuChatId, historyOpen, settingsOpen, searchOpen, findInChatOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseFindInChat, handleCloseHistory, handleCloseSettings]);
 
   useEffect(() => {
     setGlassMaps(
@@ -2592,7 +2704,11 @@ export default function FutianRoll() {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => setChatMenuOpen(false)}
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setFindInChatOpen(true);
+                        setFindMatchIndex(0);
+                      }}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-foreground/88 transition-colors duration-150 hover:bg-foreground/8 hover:text-foreground active:scale-[0.98]"
                     >
                       <svg
@@ -2617,7 +2733,15 @@ export default function FutianRoll() {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={startNewChat}
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        const activeSession = sessions.find((s) => s.id === activeChatId);
+                        if (activeSession) {
+                          setDeletingChat(activeSession);
+                        } else {
+                          startNewChat();
+                        }
+                      }}
                       className="danger-text flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium transition-colors duration-150 hover:bg-red-500/10 active:scale-[0.98]"
                     >
                       <svg
@@ -2641,6 +2765,105 @@ export default function FutianRoll() {
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Floating Liquid Glass "Find in chat" bar */}
+            {findInChatOpen && messages.length > 0 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="edit-modal-enter pointer-events-auto inset-x-0 mx-auto w-[min(calc(100%-2rem),460px)]"
+                style={{
+                  position: "absolute",
+                  top: "calc(max(1rem, env(safe-area-inset-top)) + 3.65rem)",
+                  zIndex: 25,
+                }}
+              >
+                <div className="liquid-glass-strong flex items-center gap-1.5 rounded-full py-1.5 pl-3.5 pr-1.5 text-foreground">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="shrink-0 text-foreground/55"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+
+                  <input
+                    ref={findInputRef}
+                    type="search"
+                    enterKeyHint="search"
+                    value={findQuery}
+                    onChange={(e) => {
+                      setFindQuery(e.target.value);
+                      setFindMatchIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleStepFindMatch(e.shiftKey ? -1 : 1);
+                      }
+                    }}
+                    placeholder="Find in chat..."
+                    aria-label="Find in chat"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground outline-none placeholder:text-foreground/45 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+                  />
+
+                  {findQuery.trim() && (
+                    <span className="shrink-0 px-1 text-[11.5px] font-medium tabular-nums text-foreground/60">
+                      {findMatches.length > 0
+                        ? `${safeFindMatchIndex + 1}/${findMatches.length}`
+                        : "0/0"}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-label="Previous match"
+                    disabled={findMatches.length === 0}
+                    onClick={() => handleStepFindMatch(-1)}
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:scale-95 disabled:opacity-30"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m18 15-6-6-6 6" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Next match"
+                    disabled={findMatches.length === 0}
+                    onClick={() => handleStepFindMatch(1)}
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground active:scale-95 disabled:opacity-30"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Close find in chat"
+                    onClick={handleCloseFindInChat}
+                    className="liquid-glass-chip flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground/75 transition-transform hover:text-foreground active:scale-95"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -3107,7 +3330,15 @@ export default function FutianRoll() {
                         className={`chat-bubble-user max-w-[85%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]${
                           highlightedMessageId === msg.id ? " chat-bubble-pulse" : ""
                         }`}>
-                        {msg.text}
+                        {findInChatOpen && findQuery.trim()
+                          ? renderFindHighlightedText(
+                              msg.text,
+                              findQuery,
+                              activeFindMatch?.msgId === msg.id
+                                ? activeFindMatch.occurrence
+                                : null
+                            )
+                          : msg.text}
                       </div>
 
                       <div className="flex items-center gap-1.5 pr-0.5">
