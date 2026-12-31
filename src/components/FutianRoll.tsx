@@ -3275,6 +3275,18 @@ export default function FutianRoll() {
           if (settingsSection === "appearance") {
             const options: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
               {
+                id: "system",
+                label: "System",
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2" y="4" width="14" height="10" rx="2" />
+                    <path d="M6 18h6" />
+                    <path d="M9 14v4" />
+                    <rect x="18" y="8" width="4" height="10" rx="1" />
+                  </svg>
+                ),
+              },
+              {
                 id: "light",
                 label: "Light",
                 icon: (
@@ -3299,18 +3311,6 @@ export default function FutianRoll() {
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
                     <path d="M19 3v2" />
                     <path d="M21 5h-2" />
-                  </svg>
-                ),
-              },
-              {
-                id: "system",
-                label: "System",
-                icon: (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="2" y="4" width="14" height="10" rx="2" />
-                    <path d="M6 18h6" />
-                    <path d="M9 14v4" />
-                    <rect x="18" y="8" width="4" height="10" rx="1" />
                   </svg>
                 ),
               },
