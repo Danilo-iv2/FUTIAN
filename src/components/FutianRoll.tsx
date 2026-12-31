@@ -39,6 +39,24 @@ interface ChatMessage {
 type SearchFilter = "all" | "chats" | "library" | "updates" | "map" | "settings";
 type SearchCategory = Exclude<SearchFilter, "all">;
 
+type ThemeMode = "light" | "dark" | "system";
+type SettingsSection =
+  | "appearance"
+  | "data-control"
+  | "help"
+  | "security"
+  | "notification"
+  | "account";
+
+const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
+  { id: "appearance", label: "Appearance" },
+  { id: "data-control", label: "Data control" },
+  { id: "help", label: "Help and support" },
+  { id: "security", label: "Security" },
+  { id: "notification", label: "Notification" },
+  { id: "account", label: "Account" },
+];
+
 interface GlobalSearchItem {
   id: string;
   category: SearchCategory;
@@ -434,6 +452,10 @@ export default function FutianRoll() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFilter, setSearchFilter] = useState<SearchFilter>("all");
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("system");
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [textExpanded, setTextExpanded] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -1340,12 +1362,48 @@ export default function FutianRoll() {
     cursorPosRef.current = null;
   }, [stopListening]);
 
+  // Load saved theme preference once on mount & apply to <html data-theme="...">
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("futian-theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
+        setThemeMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (themeMode === "system") {
+      delete root.dataset.theme;
+    } else {
+      root.dataset.theme = themeMode;
+    }
+    try {
+      window.localStorage.setItem("futian-theme", themeMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [themeMode]);
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setConfirmClearAll(false);
+  }, []);
+
   const handleSelectMenuItem = useCallback(
     (id: SideMenuId) => {
       setActiveMenuItem(id);
       if (id === "search") {
         // Keep side menu open and tilted exactly as it is while Global Search opens on top
         setSearchOpen(true);
+      } else if (id === "settings") {
+        // Keep side menu open and tilted while Settings and More modal opens on top
+        setSettingsSection(null);
+        setConfirmClearAll(false);
+        setSettingsOpen(true);
       } else if (id === "new-chat") {
         startNewChat();
         handleSelectTab("chat");
@@ -1491,6 +1549,8 @@ export default function FutianRoll() {
       if (e.key === "Escape") {
         if (editingMessage) {
           handleCancelEdit();
+        } else if (settingsOpen) {
+          handleCloseSettings();
         } else if (searchOpen) {
           // Close only Global Search so the side menu stays open & tilted as it was
           setSearchOpen(false);
@@ -1503,7 +1563,7 @@ export default function FutianRoll() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, editingMessage, searchOpen, chatMenuOpen, closeMenu, handleCancelEdit]);
+  }, [menuOpen, editingMessage, settingsOpen, searchOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseSettings]);
 
   useEffect(() => {
     setGlassMaps(
@@ -2281,7 +2341,7 @@ export default function FutianRoll() {
                       type="button"
                       role="menuitem"
                       onClick={startNewChat}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium text-red-500 transition-colors duration-150 hover:bg-red-500/10 active:scale-[0.98] dark:text-red-400"
+                      className="danger-text flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] px-3 py-2 text-left text-[13.5px] font-medium transition-colors duration-150 hover:bg-red-500/10 active:scale-[0.98]"
                     >
                       <svg
                         width="16"
@@ -2778,7 +2838,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleCopyMessage(msg)}
                           aria-label="Copy message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-black transition-colors duration-150 hover:bg-foreground/8 active:scale-95 dark:text-white"
+                          className="action-btn-contrast flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium transition-colors duration-150 hover:bg-foreground/8 active:scale-95"
                         >
                           {isCopied ? (
                             <svg
@@ -2817,7 +2877,7 @@ export default function FutianRoll() {
                           type="button"
                           onClick={() => handleOpenEdit(msg)}
                           aria-label="Edit message"
-                          className="flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-black transition-colors duration-150 hover:bg-foreground/8 active:scale-95 dark:text-white"
+                          className="action-btn-contrast flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium transition-colors duration-150 hover:bg-foreground/8 active:scale-95"
                         >
                           <svg
                             width="13.5"
@@ -3151,6 +3211,325 @@ export default function FutianRoll() {
                     ))}
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Settings and More Liquid Glass modal (keeps side menu open & tilted underneath) */}
+      {settingsOpen && (() => {
+        const renderSettingsIcon = (id: SettingsSection) => {
+          switch (id) {
+            case "appearance":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                  <path d="M19 3v2" />
+                  <path d="M21 5h-2" />
+                </svg>
+              );
+            case "data-control":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+                  <circle cx="12" cy="13" r="2.2" />
+                </svg>
+              );
+            case "help":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                  <path d="M12 17h.01" />
+                </svg>
+              );
+            case "security":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="7.5" cy="15.5" r="4.5" />
+                  <path d="m21 2-9.6 9.6" />
+                  <path d="m15.5 7.5 3 3L22 7l-3-3" />
+                </svg>
+              );
+            case "notification":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+              );
+            case "account":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M5 20a7 7 0 0 1 14 0" />
+                </svg>
+              );
+          }
+        };
+
+        const renderSectionContent = () => {
+          if (settingsSection === "appearance") {
+            const options: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
+              {
+                id: "light",
+                label: "Light",
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2" />
+                    <path d="M12 20v2" />
+                    <path d="m4.93 4.93 1.41 1.41" />
+                    <path d="m17.66 17.66 1.41 1.41" />
+                    <path d="M2 12h2" />
+                    <path d="M20 12h2" />
+                    <path d="m6.34 17.66-1.41 1.41" />
+                    <path d="m19.07 4.93-1.41 1.41" />
+                  </svg>
+                ),
+              },
+              {
+                id: "dark",
+                label: "Dark",
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                    <path d="M19 3v2" />
+                    <path d="M21 5h-2" />
+                  </svg>
+                ),
+              },
+              {
+                id: "system",
+                label: "System",
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2" y="4" width="14" height="10" rx="2" />
+                    <path d="M6 18h6" />
+                    <path d="M9 14v4" />
+                    <rect x="18" y="8" width="4" height="10" rx="1" />
+                  </svg>
+                ),
+              },
+            ];
+
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Appearance
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Choose how FUTIAN looks to you
+                </p>
+
+                <div className="mt-6 grid grid-cols-3 gap-2.5 sm:gap-3">
+                  {options.map((opt) => {
+                    const active = themeMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setThemeMode(opt.id)}
+                        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border px-2 py-4 text-[13px] font-medium transition-all duration-150 active:scale-[0.97] ${
+                          active
+                            ? "border-foreground/35 bg-foreground/10 text-foreground shadow-sm"
+                            : "border-transparent bg-transparent text-foreground/75 hover:bg-foreground/6 hover:text-foreground"
+                        }`}
+                      >
+                        <span className="flex h-6 w-6 items-center justify-center">
+                          {opt.icon}
+                        </span>
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "data-control") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Data control
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Manage your temporary chat data on this device
+                </p>
+
+                <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-[14px] font-medium text-foreground">
+                      Delete all chat history
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-foreground/55">
+                      {messages.length > 0
+                        ? `Remove ${messages.length} temporary ${
+                            messages.length === 1 ? "message" : "messages"
+                          } from this session.`
+                        : "No temporary chat messages to delete right now."}
+                    </p>
+                  </div>
+
+                  {confirmClearAll ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearAll(false)}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/80 transition-transform active:scale-95"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          startNewChat();
+                          setConfirmClearAll(false);
+                        }}
+                        className="cursor-pointer rounded-full bg-red-600 px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-transform hover:bg-red-700 active:scale-95"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={messages.length === 0}
+                      onClick={() => setConfirmClearAll(true)}
+                      className="danger-text shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-4 py-1.5 text-[12.5px] font-medium transition-all hover:bg-red-500/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Delete all
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "security") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Security
+                </h3>
+                <div className="mt-6 flex flex-col items-start gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-5">
+                  <p className="text-[14px] font-medium text-foreground">
+                    Account required
+                  </p>
+                  <p className="text-[13px] leading-relaxed text-foreground/60">
+                    Sign up or log in to manage security settings for your FUTIAN account.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseSettings();
+                      setActiveMenuItem("auth");
+                    }}
+                    className="mt-1 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-transform active:scale-95"
+                  >
+                    Sign up
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          // Help and support, Notification, Account, and initial unselected state remain blank
+          return null;
+        };
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings and More"
+            onClick={handleCloseSettings}
+            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]"
+            style={{
+              top: "var(--vvt, 0px)",
+              height: "var(--vvh, 100dvh)",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex h-[min(78%,520px)] w-full max-w-[780px] flex-col overflow-hidden rounded-[26px] p-5 text-foreground sm:p-6"
+            >
+              {/* Modal Header */}
+              <div className="flex shrink-0 items-center justify-between">
+                <div className="flex items-center gap-2">
+                  {settingsSection !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsSection(null);
+                        setConfirmClearAll(false);
+                      }}
+                      aria-label="Back to settings"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-foreground/75 transition-colors hover:bg-foreground/8 hover:text-foreground sm:hidden"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                      </svg>
+                    </button>
+                  )}
+                  <h2 className="text-[19px] font-bold tracking-tight text-foreground">
+                    Settings and More
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCloseSettings}
+                  className="cursor-pointer rounded-full px-2.5 py-1 text-[14px] font-medium text-foreground/65 transition-colors hover:bg-foreground/8 hover:text-foreground active:scale-95"
+                >
+                  Close
+                </button>
+              </div>
+
+              {/* Body: Left navigation list + Right content pane */}
+              <div className="mt-5 flex min-h-0 flex-1 gap-6 overflow-hidden">
+                <nav
+                  aria-label="Settings sections"
+                  className={`composer-scroll w-full shrink-0 flex-col gap-1 overflow-y-auto sm:flex sm:w-[215px] ${
+                    settingsSection !== null ? "hidden" : "flex"
+                  }`}
+                >
+                  {SETTINGS_NAV_ITEMS.map((item) => {
+                    const isSelected = settingsSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSettingsSection(item.id);
+                          setConfirmClearAll(false);
+                        }}
+                        aria-current={isSelected ? "page" : undefined}
+                        className={`flex w-full cursor-pointer items-center gap-3 rounded-[12px] border px-3 py-2.5 text-left text-[14.5px] font-medium transition-all duration-150 active:scale-[0.99] ${
+                          isSelected
+                            ? "border-foreground/30 bg-foreground/10 text-foreground"
+                            : "border-transparent text-foreground/82 hover:bg-foreground/6 hover:text-foreground"
+                        }`}
+                      >
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center opacity-85">
+                          {renderSettingsIcon(item.id)}
+                        </span>
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div
+                  className={`composer-scroll min-w-0 flex-1 overflow-y-auto pt-1 sm:block sm:pt-3 ${
+                    settingsSection !== null ? "block" : "hidden"
+                  }`}
+                >
+                  {renderSectionContent()}
+                </div>
               </div>
             </div>
           </div>
