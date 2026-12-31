@@ -984,19 +984,20 @@ export default function FutianRoll() {
 
     if (wordRect.height <= 0 || formRect.height <= 0) return;
 
-    // Chat bubbles (and the composer) covering the word: fade exactly the covered regions
+    // Chat bubbles, Copy/Edit pills, and the composer covering the word: fade exactly the covered regions
     const bubbleEls = document.querySelectorAll<HTMLElement>("[data-chat-bubble]");
-    if (bubbleEls.length > 0) {
+    const actionEls = document.querySelectorAll<HTMLElement>("[data-chat-action]");
+    if (bubbleEls.length > 0 || actionEls.length > 0) {
       const W = Math.round(wordRect.width);
       const H = Math.round(wordRect.height);
       const scrollRect = chatScrollRef.current?.getBoundingClientRect() ?? null;
       const holes: string[] = [];
-      const addHole = (r: DOMRect, rx: number) => {
+      const addHole = (r: DOMRect, rx: number, clipToScroll = true) => {
         let left = r.left;
         let right = r.right;
         let top = r.top;
         let bottom = r.bottom;
-        if (scrollRect) {
+        if (clipToScroll && scrollRect) {
           top = Math.max(top, scrollRect.top);
           bottom = Math.min(bottom, scrollRect.bottom);
         }
@@ -1010,7 +1011,8 @@ export default function FutianRoll() {
         );
       };
       bubbleEls.forEach((el) => addHole(el.getBoundingClientRect(), 22));
-      addHole(formRect, 26);
+      actionEls.forEach((el) => addHole(el.getBoundingClientRect(), 14));
+      addHole(formRect, 26, false);
 
       let svgMask = "";
       if (holes.length > 0) {
@@ -2836,6 +2838,7 @@ export default function FutianRoll() {
                       <div className="flex items-center gap-1.5 pr-0.5">
                         <button
                           type="button"
+                          data-chat-action
                           onClick={() => handleCopyMessage(msg)}
                           aria-label="Copy message"
                           className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
@@ -2875,6 +2878,7 @@ export default function FutianRoll() {
 
                         <button
                           type="button"
+                          data-chat-action
                           onClick={() => handleOpenEdit(msg)}
                           aria-label="Edit message"
                           className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
@@ -2905,13 +2909,10 @@ export default function FutianRoll() {
             </div>
           )}
 
-          {/* Foreground thick bold FUTIAN rolling text (softens in opacity once a chat starts) */}
+          {/* Foreground thick bold FUTIAN rolling text (full bold; only areas covered by bubbles/Copy/Edit/composer fade) */}
           <div
             ref={wordMaskRef}
-            className="pointer-events-none relative z-[5] flex items-center justify-center transition-opacity duration-300 ease-out"
-            style={{
-              opacity: messages.length > 0 ? 0.14 : 1,
-            }}
+            className="pointer-events-none relative z-[5] flex items-center justify-center"
           >
             <div
               ref={wordRef}
