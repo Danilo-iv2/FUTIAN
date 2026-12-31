@@ -501,6 +501,7 @@ export default function FutianRoll() {
   const lastAppliedMaskRef = useRef<string>("");
   const lastFormWidthRef = useRef(0);
   const textExpandedRef = useRef(false);
+  const sessionsHydratedRef = useRef(false);
   const [glassMaps, setGlassMaps] = useState<LiquidGlassMaps | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [desktopTilted, setDesktopTilted] = useState(false);
@@ -1876,10 +1877,56 @@ export default function FutianRoll() {
     rafRef.current = requestAnimationFrame(tick);
   }, [applyFrame, clearScheduled, scheduleMaskTracking]);
 
+  // Persist chats & active chat in sessionStorage so refreshing while in an active chat keeps you there
   useEffect(() => {
-    startAnimation();
+    if (!sessionsHydratedRef.current) return;
+    try {
+      window.sessionStorage.setItem("futian-sessions", JSON.stringify(sessions));
+      if (activeChatId) {
+        window.sessionStorage.setItem("futian-active-chat", activeChatId);
+      } else {
+        window.sessionStorage.removeItem("futian-active-chat");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [sessions, activeChatId]);
+
+  useEffect(() => {
+    let hasActiveChat = false;
+    try {
+      const rawSessions = window.sessionStorage.getItem("futian-sessions");
+      const savedActiveId = window.sessionStorage.getItem("futian-active-chat");
+      if (rawSessions) {
+        const parsed = JSON.parse(rawSessions) as ChatSession[];
+        if (Array.isArray(parsed)) {
+          setSessions(parsed);
+          if (savedActiveId) {
+            const active = parsed.find((s) => s.id === savedActiveId);
+            if (active && Array.isArray(active.messages) && active.messages.length > 0) {
+              setActiveChatId(active.id);
+              setMessages(active.messages);
+              setIsChatPinned(Boolean(active.pinned));
+              hasActiveChat = true;
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore malformed storage
+    }
+    sessionsHydratedRef.current = true;
+
+    if (hasActiveChat) {
+      // Skip the rolling welcome screen completely when resuming an active chat
+      clearScheduled();
+      applyFrame(TOTAL_ANIM_STEPS);
+      scheduleMaskTracking(250);
+    } else {
+      startAnimation();
+    }
     return clearScheduled;
-  }, [startAnimation, clearScheduled]);
+  }, [applyFrame, clearScheduled, scheduleMaskTracking, startAnimation]);
 
   return (
     <div className="menu-stage select-none text-foreground">
