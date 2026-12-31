@@ -2994,14 +2994,18 @@ export default function FutianRoll() {
             aria-modal="true"
             aria-label="Global Search"
             onClick={handleCloseSearch}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/28 px-3.5 py-4 backdrop-blur-[5px]"
+            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/28 px-3.5 py-3 backdrop-blur-[5px]"
+            style={{
+              top: "var(--vvt, 0px)",
+              height: "var(--vvh, 100dvh)",
+            }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex max-h-[min(78dvh,560px)] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] text-foreground"
+              className="liquid-glass-strong edit-modal-enter flex max-h-[min(86%,560px)] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] text-foreground"
             >
               {/* Search input header */}
-              <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-3">
+              <div className="flex shrink-0 items-center gap-2.5 border-b border-border-subtle px-4 py-3">
                 <svg
                   width="18"
                   height="18"
@@ -3020,15 +3024,21 @@ export default function FutianRoll() {
 
                 <input
                   ref={searchInputRef}
-                  type="text"
+                  type="search"
+                  role="searchbox"
+                  enterKeyHint="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search chats, library, updates, map, settings..."
                   aria-label="Global search"
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   data-lpignore="true"
                   data-1p-ignore="true"
-                  className="min-w-0 flex-1 bg-transparent text-[16px] font-normal text-foreground outline-none placeholder:text-foreground/45"
+                  data-form-type="other"
+                  className="min-w-0 flex-1 bg-transparent text-[16px] font-normal text-foreground outline-none placeholder:text-foreground/45 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
                 />
 
                 {searchQuery && (
@@ -3062,7 +3072,7 @@ export default function FutianRoll() {
               </div>
 
               {/* Category filter pills */}
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-border-subtle px-3.5 py-2.5">
+              <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border-subtle px-3.5 py-2.5">
                 {SEARCH_FILTERS.map((f) => {
                   const active = searchFilter === f.id;
                   return (
@@ -3083,7 +3093,11 @@ export default function FutianRoll() {
               </div>
 
               {/* Grouped search results */}
-              <div className="composer-scroll min-h-[180px] flex-1 overflow-y-auto px-2.5 py-2">
+              <div
+                className={`composer-scroll min-h-0 flex-1 overflow-y-auto px-2.5 py-2 ${
+                  keyboardOpen ? "min-h-[88px]" : "min-h-[180px]"
+                }`}
+              >
                 {grouped.length === 0 ? (
                   q ? (
                     <div className="flex items-center justify-center px-4 py-12 text-center">
