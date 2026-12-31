@@ -2905,11 +2905,15 @@ export default function FutianRoll() {
             </div>
           )}
 
-          {/* Foreground thick bold FUTIAN rolling text (fades out once conversation starts) */}
+          {/* Foreground thick bold FUTIAN rolling text (softens in opacity once a chat starts) */}
           <div
             ref={wordMaskRef}
-            className="pointer-events-none relative z-[15] flex items-center justify-center"
-            style={{ color: "#ffffff", mixBlendMode: "difference" }}
+            className="pointer-events-none relative z-[15] flex items-center justify-center transition-opacity duration-300 ease-out"
+            style={{
+              color: "#ffffff",
+              mixBlendMode: "difference",
+              opacity: messages.length > 0 ? 0.22 : 1,
+            }}
           >
             <div
               ref={wordRef}
