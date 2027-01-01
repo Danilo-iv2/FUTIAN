@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
+import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import {
   formatDobDisplay,
   getUserFirstName,
@@ -122,19 +123,23 @@ type SearchCategory = Exclude<SearchFilter, "all">;
 type ThemeMode = "light" | "dark" | "system";
 type SettingsSection =
   | "appearance"
+  | "voice"
   | "data-control"
   | "help"
   | "security"
   | "notification"
-  | "account";
+  | "account"
+  | "about";
 
 const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
   { id: "appearance", label: "Appearance" },
+  { id: "voice", label: "Voice & audio" },
   { id: "data-control", label: "Data control" },
-  { id: "help", label: "Help and support" },
-  { id: "security", label: "Security" },
   { id: "notification", label: "Notification" },
+  { id: "security", label: "Security" },
   { id: "account", label: "Account" },
+  { id: "help", label: "Help and support" },
+  { id: "about", label: "About FUTIAN" },
 ];
 
 interface GlobalSearchItem {
@@ -624,6 +629,14 @@ export default function FutianRoll() {
   const [secError, setSecError] = useState<string | null>(null);
   const [secSuccess, setSecSuccess] = useState<string | null>(null);
   const [supportEmailCopied, setSupportEmailCopied] = useState(false);
+  const [showWatermark, setShowWatermark] = useState(true);
+  const [voiceLang, setVoiceLang] = useState("auto");
+  const [voiceSilenceMs, setVoiceSilenceMs] = useState(VOICE_SILENCE_TIMEOUT_MS);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const voiceLangRef = useRef("auto");
+  const voiceSilenceMsRef = useRef(VOICE_SILENCE_TIMEOUT_MS);
+  voiceLangRef.current = voiceLang;
+  voiceSilenceMsRef.current = voiceSilenceMs;
   const [notifPrefs, setNotifPrefs] = useState({
     campusUpdates: true,
     chatResponses: true,
@@ -777,7 +790,7 @@ export default function FutianRoll() {
       if (isListeningRef.current) {
         stopListening();
       }
-    }, VOICE_SILENCE_TIMEOUT_MS);
+    }, voiceSilenceMsRef.current);
   }, [stopListening]);
 
   const startRecognitionInstance = useCallback(() => {
@@ -791,7 +804,10 @@ export default function FutianRoll() {
     const onIOS = isIOSDevice();
     recognition.continuous = !onIOS;
     lastRecStartRef.current = performance.now();
-    recognition.lang = navigator.language || "en-US";
+    recognition.lang =
+      voiceLangRef.current === "auto"
+        ? navigator.language || "en-US"
+        : voiceLangRef.current;
 
     sessionFinalRef.current = "";
     interimTextRef.current = "";
@@ -1737,10 +1753,90 @@ export default function FutianRoll() {
           });
         }
       }
+      const savedWm = window.localStorage.getItem("futian-watermark");
+      if (savedWm === "false") setShowWatermark(false);
+      const savedVoiceLang = window.localStorage.getItem("futian-voice-lang");
+      if (savedVoiceLang) setVoiceLang(savedVoiceLang);
+      const savedSilence = Number(
+        window.localStorage.getItem("futian-voice-silence")
+      );
+      if ([5000, 7500, 10000, 15000].includes(savedSilence)) {
+        setVoiceSilenceMs(savedSilence);
+      }
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  const handleToggleWatermark = useCallback(() => {
+    setShowWatermark((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("futian-watermark", String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleChangeVoiceLang = useCallback((lang: string) => {
+    setVoiceLang(lang);
+    try {
+      window.localStorage.setItem("futian-voice-lang", lang);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleChangeVoiceSilence = useCallback((msStr: string) => {
+    const ms = Number(msStr);
+    if (!Number.isFinite(ms)) return;
+    setVoiceSilenceMs(ms);
+    try {
+      window.localStorage.setItem("futian-voice-silence", String(ms));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleExportChatHistory = useCallback(() => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      app: "FUTIAN",
+      sessions:
+        sessions.length > 0
+          ? sessions
+          : messages.length > 0
+            ? [{ id: "current", title: "Current Chat", pinned: isChatPinned, messages }]
+            : [],
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `futian-chat-history-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [isChatPinned, messages, sessions]);
+
+  const handleDeleteAccount = useCallback(() => {
+    if (!currentUser) return;
+    const remaining = loadStoredAccounts().filter((a) => a.id !== currentUser.id);
+    saveStoredAccounts(remaining);
+    saveCurrentUser(null);
+    setCurrentUser(null);
+    setConfirmDeleteAccount(false);
+    setSecCurrentPass("");
+    setSecNewPass("");
+    setSecConfirmPass("");
+    setSecError(null);
+    setSecSuccess(null);
+  }, [currentUser]);
 
   const toggleNotifPref = useCallback(
     (key: "campusUpdates" | "chatResponses" | "soundEffects") => {
@@ -3491,7 +3587,9 @@ export default function FutianRoll() {
           {/* Single-element repeating SVG 45-degree watermark (GPU transform + opacity only) */}
           <div
             aria-hidden="true"
-            className="watermark-mask pointer-events-none absolute inset-0 z-0 overflow-hidden"
+            className={`watermark-mask pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-300 ${
+              showWatermark ? "opacity-100" : "opacity-0"
+            }`}
           >
             <div
               ref={watermarkRef}
@@ -3993,6 +4091,22 @@ export default function FutianRoll() {
                   <path d="M21 5h-2" />
                 </svg>
               );
+            case "voice":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0" />
+                  <path d="M12 18v3" />
+                </svg>
+              );
+            case "about":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4" />
+                  <path d="M12 8h.01" />
+                </svg>
+              );
             case "data-control":
               return (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -4110,6 +4224,145 @@ export default function FutianRoll() {
                     );
                   })}
                 </div>
+
+                <div className="mt-5 flex items-center justify-between gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4 py-3.5">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-foreground">
+                      Background watermark
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-foreground/55">
+                      Show subtle 45° FUTIAN watermark pattern
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showWatermark}
+                    aria-label="Background watermark"
+                    onClick={handleToggleWatermark}
+                    className={`relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${
+                      showWatermark ? "bg-foreground" : "bg-foreground/20"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-background shadow-sm transition-transform duration-200 ${
+                        showWatermark ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "voice") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Voice &amp; audio
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Customize speech-to-text dictation behavior
+                </p>
+
+                <div className="mt-5 flex flex-col gap-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <div>
+                    <label
+                      htmlFor="futian-voice-lang"
+                      className="mb-1.5 block text-[13px] font-medium text-foreground/80"
+                    >
+                      Dictation language
+                    </label>
+                    <LiquidGlassSelect
+                      id="futian-voice-lang"
+                      label="Dictation language"
+                      placeholder="Select language"
+                      value={voiceLang}
+                      onChange={handleChangeVoiceLang}
+                      options={[
+                        { value: "auto", label: "Device Default" },
+                        { value: "en-NG", label: "English (Nigeria)" },
+                        { value: "en-US", label: "English (United States)" },
+                        { value: "en-GB", label: "English (United Kingdom)" },
+                      ]}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="futian-voice-silence"
+                      className="mb-1.5 block text-[13px] font-medium text-foreground/80"
+                    >
+                      Auto-stop after silence
+                    </label>
+                    <LiquidGlassSelect
+                      id="futian-voice-silence"
+                      label="Auto-stop after silence"
+                      placeholder="Select duration"
+                      value={String(voiceSilenceMs)}
+                      onChange={handleChangeVoiceSilence}
+                      options={[
+                        { value: "5000", label: "5 seconds" },
+                        { value: "7500", label: "7.5 seconds (Default)" },
+                        { value: "10000", label: "10 seconds" },
+                        { value: "15000", label: "15 seconds" },
+                      ]}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "about") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  About FUTIAN
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  AI Campus Companion for Federal University of Technology, Ikot Abasi (FUTIA)
+                </p>
+
+                <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 text-[13.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">App</span>
+                    <span className="font-semibold tracking-wider text-foreground">
+                      FUTIAN
+                    </span>
+                  </div>
+                  <div className="h-px bg-border-subtle" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">Version</span>
+                    <span className="font-mono text-[12.5px] font-medium text-foreground">
+                      1.0.0-beta
+                    </span>
+                  </div>
+                  <div className="h-px bg-border-subtle" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">Storage</span>
+                    <span className="text-foreground/85">Local browser storage</span>
+                  </div>
+                  <div className="h-px bg-border-subtle" />
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href="https://portal.futia.edu.ng"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="liquid-glass-chip rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-colors hover:text-foreground"
+                    >
+                      FUTIA Portal ↗
+                    </a>
+                    <a
+                      href="https://futia.edu.ng"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="liquid-glass-chip rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-colors hover:text-foreground"
+                    >
+                      FUTIA Website ↗
+                    </a>
+                  </div>
+                </div>
               </div>
             );
           }
@@ -4169,6 +4422,25 @@ export default function FutianRoll() {
                       Delete all
                     </button>
                   )}
+                </div>
+
+                <div className="mt-3 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-[14px] font-medium text-foreground">
+                      Export chat history
+                    </p>
+                    <p className="mt-0.5 text-[12.5px] text-foreground/55">
+                      Download your current session conversations as a JSON file.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={sessions.length === 0 && messages.length === 0}
+                    onClick={handleExportChatHistory}
+                    className="liquid-glass-chip shrink-0 cursor-pointer rounded-full px-4 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Export JSON
+                  </button>
                 </div>
               </div>
             );
@@ -4524,7 +4796,37 @@ export default function FutianRoll() {
                     )}
                   </div>
 
-                  <div className="mt-1 flex justify-end border-t border-border-subtle pt-3">
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+                    {confirmDeleteAccount ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12px] text-foreground/65">
+                          Remove account?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteAccount(false)}
+                          className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/80 active:scale-95"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeleteAccount}
+                          className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-medium text-white hover:bg-red-700 active:scale-95"
+                        >
+                          Confirm
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAccount(true)}
+                        className="danger-text cursor-pointer text-[12.5px] font-medium opacity-80 transition-opacity hover:opacity-100"
+                      >
+                        Delete account
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={handleLogout}
