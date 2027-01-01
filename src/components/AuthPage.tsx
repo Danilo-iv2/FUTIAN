@@ -25,6 +25,7 @@ export type AuthViewMode = "login" | "signup" | "forgot";
 interface AuthPageProps {
   initialMode: AuthViewMode;
   closing?: boolean;
+  showWatermark?: boolean;
   onModeChange?: (mode: AuthViewMode) => void;
   onClose: () => void;
   onAuthSuccess: (user: FutianUser) => void;
@@ -33,6 +34,7 @@ interface AuthPageProps {
 export default function AuthPage({
   initialMode,
   closing = false,
+  showWatermark = true,
   onModeChange,
   onClose,
   onAuthSuccess,
@@ -427,7 +429,9 @@ export default function AuthPage({
       {/* Subtle 45-degree FUTIAN watermark background */}
       <div
         aria-hidden="true"
-        className="watermark-mask pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        className={`watermark-mask pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-300 ${
+          showWatermark ? "opacity-100" : "opacity-0"
+        }`}
       >
         <div className="absolute inset-[-18%]">
           <svg

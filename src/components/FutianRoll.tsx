@@ -5291,6 +5291,7 @@ export default function FutianRoll() {
         <AuthPage
           initialMode={authMode}
           closing={authPresence.closing}
+          showWatermark={showWatermark}
           onModeChange={handleAuthModeChange}
           onClose={handleCloseAuth}
           onAuthSuccess={handleAuthSuccess}
