@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import {
   DOB_MONTHS,
@@ -11,6 +11,7 @@ import {
   getAvailableAdmissionYears,
   getDaysInMonth,
   getExpectedLevelForYear,
+  loadCurrentUser,
   loadStoredAccounts,
   saveCurrentUser,
   saveStoredAccounts,
@@ -37,6 +38,12 @@ export default function AuthPage({
   onAuthSuccess,
 }: AuthPageProps) {
   const [mode, setMode] = useState<AuthViewMode>(initialMode);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError(null);
+    setInfoMessage(null);
+  }, [initialMode]);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState("");
@@ -213,6 +220,11 @@ export default function AuthPage({
     );
     saveStoredAccounts(updated);
 
+    const activeUser = loadCurrentUser();
+    if (activeUser && activeUser.email.toLowerCase() === normalized) {
+      saveCurrentUser({ ...activeUser, password: resetPassword });
+    }
+
     setLoginEmail(normalized);
     setLoginPassword("");
     setMode("login");
@@ -278,7 +290,11 @@ export default function AuthPage({
     }
 
     const cleanMiddleName = middleName.trim();
-    if (cleanMiddleName && /\s/.test(cleanMiddleName)) {
+    if (!cleanMiddleName) {
+      setError("Please enter your middle name.");
+      return;
+    }
+    if (/\s/.test(cleanMiddleName)) {
       setError("Middle name should be a single name.");
       return;
     }
@@ -845,7 +861,7 @@ export default function AuthPage({
               {/* Middle Name */}
               <div>
                 <label htmlFor="futian-middle-name" className={labelClass}>
-                  Middle Name <span className="text-foreground/45">(optional)</span>
+                  Middle Name
                 </label>
                 <input
                   id="futian-middle-name"

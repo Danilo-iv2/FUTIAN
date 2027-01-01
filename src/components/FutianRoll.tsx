@@ -4464,16 +4464,14 @@ export default function FutianRoll() {
                         {getUserFirstName(currentUser) || "—"}
                       </span>
                     </div>
-                    {getUserMiddleName(currentUser) && (
-                      <div>
-                        <span className="block text-[11.5px] text-foreground/50">
-                          Middle Name
-                        </span>
-                        <span className="font-medium text-foreground">
-                          {getUserMiddleName(currentUser)}
-                        </span>
-                      </div>
-                    )}
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Middle Name
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {getUserMiddleName(currentUser) || "—"}
+                      </span>
+                    </div>
                     <div>
                       <span className="block text-[11.5px] text-foreground/50">
                         School / Faculty
