@@ -2352,7 +2352,19 @@ export default function FutianRoll() {
               },
             ] as const
           ).map((item, idx) => {
-            const isSelected = activeMenuItem === item.id;
+            const isSelected =
+              item.id === "search"
+                ? searchOpen
+                : item.id === "chat-history"
+                  ? historyOpen
+                  : item.id === "library" ||
+                      item.id === "update" ||
+                      item.id === "map"
+                    ? activeTab === item.id &&
+                      !searchOpen &&
+                      !historyOpen &&
+                      !settingsOpen
+                    : false;
             return (
               <button
                 key={item.id}
@@ -2386,9 +2398,9 @@ export default function FutianRoll() {
               type="button"
               tabIndex={menuOpen ? 0 : -1}
               onClick={() => handleSelectMenuItem("settings")}
-              aria-current={activeMenuItem === "settings" ? "page" : undefined}
+              aria-current={settingsOpen ? "page" : undefined}
               className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
-                activeMenuItem === "settings"
+                settingsOpen
                   ? "is-active text-foreground"
                   : "text-foreground/78 hover:text-foreground"
               }`}
@@ -2423,12 +2435,7 @@ export default function FutianRoll() {
               type="button"
               tabIndex={menuOpen ? 0 : -1}
               onClick={() => handleSelectMenuItem("auth")}
-              aria-current={activeMenuItem === "auth" ? "page" : undefined}
-              className={`menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight active:scale-[0.98] ${
-                activeMenuItem === "auth"
-                  ? "is-active text-foreground"
-                  : "text-foreground/78 hover:text-foreground"
-              }`}
+              className="menu-item-btn flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-[14px] font-medium tracking-tight text-foreground/78 hover:text-foreground active:scale-[0.98]"
               style={
                 {
                   opacity: menuOpen ? 1 : 0,
