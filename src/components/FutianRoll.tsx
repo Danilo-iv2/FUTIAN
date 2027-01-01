@@ -519,6 +519,28 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function useAnimatedPresence(isOpen: boolean, durationMs = 200) {
+  const [rendered, setRendered] = useState(isOpen);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (!rendered) return;
+    setClosing(true);
+    const id = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, durationMs);
+    return () => window.clearTimeout(id);
+  }, [isOpen, rendered, durationMs]);
+
+  return { rendered, closing };
+}
+
 export default function FutianRoll() {
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -579,6 +601,10 @@ export default function FutianRoll() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const searchPresence = useAnimatedPresence(searchOpen, 200);
+  const historyPresence = useAnimatedPresence(historyOpen, 200);
+  const settingsPresence = useAnimatedPresence(settingsOpen, 200);
+  const findPresence = useAnimatedPresence(findInChatOpen, 200);
   const [textExpanded, setTextExpanded] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -2776,10 +2802,12 @@ export default function FutianRoll() {
             )}
 
             {/* Floating Liquid Glass "Find in chat" bar */}
-            {findInChatOpen && messages.length > 0 && (
+            {findPresence.rendered && messages.length > 0 && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="edit-modal-enter pointer-events-auto inset-x-0 mx-auto w-[min(calc(100%-2rem),460px)]"
+                className={`${
+                  findPresence.closing ? "edit-modal-exit" : "edit-modal-enter"
+                } pointer-events-auto inset-x-0 mx-auto w-[min(calc(100%-2rem),460px)]`}
                 style={{
                   position: "absolute",
                   top: "calc(max(1rem, env(safe-area-inset-top)) + 3.65rem)",
@@ -3485,7 +3513,7 @@ export default function FutianRoll() {
       </main>
 
       {/* Global Search Liquid Glass modal (keeps side menu open & tilted underneath) */}
-      {searchOpen && (() => {
+      {searchPresence.rendered && (() => {
         const q = searchQuery.trim().toLowerCase();
 
         const chatItems: GlobalSearchItem[] = [];
@@ -3589,7 +3617,9 @@ export default function FutianRoll() {
             aria-modal="true"
             aria-label="Global Search"
             onClick={handleCloseSearch}
-            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/28 px-3.5 py-3 backdrop-blur-[5px]"
+            className={`${
+              searchPresence.closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
+            } fixed inset-x-0 z-50 flex items-center justify-center bg-black/28 px-3.5 py-3 backdrop-blur-[5px]`}
             style={{
               top: "var(--vvt, 0px)",
               height: "var(--vvh, 100dvh)",
@@ -3597,7 +3627,9 @@ export default function FutianRoll() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex max-h-[min(86%,560px)] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] text-foreground"
+              className={`liquid-glass-strong ${
+                searchPresence.closing ? "edit-modal-exit" : "edit-modal-enter"
+              } flex max-h-[min(86%,560px)] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] text-foreground`}
             >
               {/* Search input header */}
               <div className="flex shrink-0 items-center gap-2.5 border-b border-border-subtle px-4 py-3">
@@ -3753,7 +3785,7 @@ export default function FutianRoll() {
       })()}
 
       {/* Settings and More Liquid Glass modal (keeps side menu open & tilted underneath) */}
-      {settingsOpen && (() => {
+      {settingsPresence.rendered && (() => {
         const renderSettingsIcon = (id: SettingsSection) => {
           switch (id) {
             case "appearance":
@@ -3983,7 +4015,9 @@ export default function FutianRoll() {
             aria-modal="true"
             aria-label="Settings and More"
             onClick={handleCloseSettings}
-            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]"
+            className={`${
+              settingsPresence.closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
+            } fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]`}
             style={{
               top: "var(--vvt, 0px)",
               height: "var(--vvh, 100dvh)",
@@ -3991,7 +4025,9 @@ export default function FutianRoll() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex h-[min(78%,520px)] w-full max-w-[780px] flex-col overflow-hidden rounded-[26px] p-5 text-foreground sm:p-6"
+              className={`liquid-glass-strong ${
+                settingsPresence.closing ? "edit-modal-exit" : "edit-modal-enter"
+              } flex h-[min(78%,520px)] w-full max-w-[780px] flex-col overflow-hidden rounded-[26px] p-5 text-foreground sm:p-6`}
             >
               {/* Modal Header */}
               <div className="flex shrink-0 items-center justify-between">
@@ -4073,7 +4109,7 @@ export default function FutianRoll() {
       })()}
 
       {/* Chat History Liquid Glass modal (keeps side menu open & tilted underneath) */}
-      {historyOpen && (() => {
+      {historyPresence.rendered && (() => {
         const sortedSessions = [...sessions].sort((a, b) => {
           if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
           return b.updatedAt - a.updatedAt;
@@ -4088,7 +4124,9 @@ export default function FutianRoll() {
             aria-modal="true"
             aria-label="Chat History"
             onClick={handleCloseHistory}
-            className="fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]"
+            className={`${
+              historyPresence.closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
+            } fixed inset-x-0 z-50 flex items-center justify-center bg-black/30 px-3.5 py-4 backdrop-blur-[6px]`}
             style={{
               top: "var(--vvt, 0px)",
               height: "var(--vvh, 100dvh)",
@@ -4096,7 +4134,9 @@ export default function FutianRoll() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex max-h-[min(78%,540px)] w-full max-w-[460px] flex-col overflow-hidden rounded-[26px] text-foreground"
+              className={`liquid-glass-strong ${
+                historyPresence.closing ? "edit-modal-exit" : "edit-modal-enter"
+              } flex max-h-[min(78%,540px)] w-full max-w-[460px] flex-col overflow-hidden rounded-[26px] text-foreground`}
             >
               {/* Header */}
               <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-5 py-4">
