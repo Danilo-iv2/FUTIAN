@@ -5,6 +5,10 @@ import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import {
   formatDobDisplay,
+  getUserFirstName,
+  getUserFullName,
+  getUserMiddleName,
+  getUserShortName,
   loadCurrentUser,
   loadStoredAccounts,
   saveCurrentUser,
@@ -2670,7 +2674,7 @@ export default function FutianRoll() {
               {currentUser ? (
                 <span className="min-w-0 flex-1">
                   <span className="block truncate leading-tight text-foreground">
-                    {currentUser.surname} {currentUser.otherNames.split(" ")[0]}
+                    {getUserShortName(currentUser)}
                   </span>
                   <span className="block truncate font-mono text-[11px] text-foreground/50">
                     {currentUser.regNumber}
@@ -4432,7 +4436,7 @@ export default function FutianRoll() {
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
                     <div>
                       <p className="text-[15.5px] font-semibold text-foreground">
-                        {currentUser.surname} {currentUser.otherNames}
+                        {getUserFullName(currentUser)}
                       </p>
                       <p className="text-[12.5px] text-foreground/55">
                         {currentUser.email}
@@ -4444,6 +4448,32 @@ export default function FutianRoll() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5 text-[13px] sm:grid-cols-2">
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Surname
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.surname}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        First Name
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {getUserFirstName(currentUser) || "—"}
+                      </span>
+                    </div>
+                    {getUserMiddleName(currentUser) && (
+                      <div>
+                        <span className="block text-[11.5px] text-foreground/50">
+                          Middle Name
+                        </span>
+                        <span className="font-medium text-foreground">
+                          {getUserMiddleName(currentUser)}
+                        </span>
+                      </div>
+                    )}
                     <div>
                       <span className="block text-[11.5px] text-foreground/50">
                         School / Faculty

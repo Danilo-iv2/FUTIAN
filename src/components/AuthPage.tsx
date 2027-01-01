@@ -56,7 +56,8 @@ export default function AuthPage({
 
   // Sign up state
   const [surname, setSurname] = useState("");
-  const [otherNames, setOtherNames] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [middleName, setMiddleName] = useState("");
   const [dobDay, setDobDay] = useState("");
   const [dobMonth, setDobMonth] = useState("");
   const [dobYear, setDobYear] = useState("");
@@ -262,16 +263,29 @@ export default function AuthPage({
       return;
     }
     if (/\s/.test(cleanSurname)) {
-      setError("Surname should be a single name (put additional names in Other Names).");
+      setError("Surname should be a single name.");
       return;
     }
 
-    const cleanOtherNames = otherNames.trim().replace(/\s+/g, " ");
-    const otherNameParts = cleanOtherNames ? cleanOtherNames.split(" ") : [];
-    if (otherNameParts.length < 1 || otherNameParts.length > 2) {
-      setError("Please enter 1 or 2 other names.");
+    const cleanFirstName = firstName.trim();
+    if (!cleanFirstName) {
+      setError("Please enter your first name.");
       return;
     }
+    if (/\s/.test(cleanFirstName)) {
+      setError("First name should be a single name.");
+      return;
+    }
+
+    const cleanMiddleName = middleName.trim();
+    if (cleanMiddleName && /\s/.test(cleanMiddleName)) {
+      setError("Middle name should be a single name.");
+      return;
+    }
+
+    const cleanOtherNames = [cleanFirstName, cleanMiddleName]
+      .filter(Boolean)
+      .join(" ");
 
     if (!dobDay || !dobMonth || !dobYear || computedAge === null) {
       setError("Please select your complete date of birth (day, month, and year).");
@@ -354,6 +368,8 @@ export default function AuthPage({
           ? crypto.randomUUID()
           : `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       surname: cleanSurname,
+      firstName: cleanFirstName,
+      middleName: cleanMiddleName,
       otherNames: cleanOtherNames,
       dateOfBirth: `${dobYear}-${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`,
       age: computedAge,
@@ -810,18 +826,34 @@ export default function AuthPage({
                 />
               </div>
 
-              {/* Other Names */}
+              {/* First Name */}
               <div>
-                <label htmlFor="futian-other-names" className={labelClass}>
-                  Other Names (1 or 2)
+                <label htmlFor="futian-first-name" className={labelClass}>
+                  First Name
                 </label>
                 <input
-                  id="futian-other-names"
+                  id="futian-first-name"
                   type="text"
-                  value={otherNames}
-                  onChange={(e) => setOtherNames(e.target.value)}
-                  placeholder="e.g. Daniel Chidi"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="e.g. Daniel"
                   autoComplete="given-name"
+                  className={inputClass}
+                />
+              </div>
+
+              {/* Middle Name */}
+              <div>
+                <label htmlFor="futian-middle-name" className={labelClass}>
+                  Middle Name <span className="text-foreground/45">(optional)</span>
+                </label>
+                <input
+                  id="futian-middle-name"
+                  type="text"
+                  value={middleName}
+                  onChange={(e) => setMiddleName(e.target.value)}
+                  placeholder="e.g. Chidi"
+                  autoComplete="additional-name"
                   className={inputClass}
                 />
               </div>

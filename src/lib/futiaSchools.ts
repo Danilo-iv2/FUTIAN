@@ -93,6 +93,8 @@ export const FUTIA_SCHOOLS: FutiaSchool[] = [
 export interface FutianUser {
   id: string;
   surname: string;
+  firstName?: string;
+  middleName?: string;
   otherNames: string;
   dateOfBirth?: string; // YYYY-MM-DD
   age: number;
@@ -106,6 +108,27 @@ export interface FutianUser {
   regNumber: string;
   password: string;
   createdAt: number;
+}
+
+export function getUserFirstName(user: FutianUser): string {
+  if (user.firstName) return user.firstName;
+  return (user.otherNames || "").trim().split(/\s+/)[0] || "";
+}
+
+export function getUserMiddleName(user: FutianUser): string {
+  if (typeof user.middleName === "string") return user.middleName;
+  const parts = (user.otherNames || "").trim().split(/\s+/);
+  return parts.length > 1 ? parts.slice(1).join(" ") : "";
+}
+
+export function getUserFullName(user: FutianUser): string {
+  return [user.surname, getUserFirstName(user), getUserMiddleName(user)]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function getUserShortName(user: FutianUser): string {
+  return [user.surname, getUserFirstName(user)].filter(Boolean).join(" ");
 }
 
 export const DOB_MONTHS = [
