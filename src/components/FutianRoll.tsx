@@ -2673,6 +2673,7 @@ export default function FutianRoll() {
                   </span>
                   <span className="block truncate font-mono text-[11px] text-foreground/50">
                     {currentUser.regNumber}
+                    {currentUser.level ? ` · ${currentUser.level}L` : ""}
                   </span>
                 </span>
               ) : (
@@ -4464,6 +4465,14 @@ export default function FutianRoll() {
                       </span>
                       <span className="font-medium text-foreground">
                         {currentUser.admissionYear}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Level
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.level ? `${currentUser.level} Level` : "—"}
                       </span>
                     </div>
                     <div>

@@ -97,6 +97,7 @@ export interface FutianUser {
   age: number;
   email: string;
   admissionYear: number;
+  level: number;
   schoolCode: string;
   schoolName: string;
   departmentCode: string;
@@ -106,14 +107,27 @@ export interface FutianUser {
   createdAt: number;
 }
 
+export const STUDENT_LEVELS = [100, 200, 300, 400, 500] as const;
+
+export function getCurrentAcademicYear(now = new Date()): number {
+  const currentYear = now.getFullYear();
+  return now.getMonth() >= 7 ? currentYear : currentYear - 1;
+}
+
+export function getExpectedLevelForYear(
+  admissionYear: number,
+  now = new Date()
+): number {
+  return (getCurrentAcademicYear(now) - admissionYear + 1) * 100;
+}
+
 /**
  * Returns selectable admission years starting from 2023.
  * A new academic year (e.g. 2027) unlocks automatically starting in August (month index 7).
  */
 export function getAvailableAdmissionYears(now = new Date()): number[] {
   const startYear = 2023;
-  const currentYear = now.getFullYear();
-  const maxYear = now.getMonth() >= 7 ? currentYear : currentYear - 1;
+  const maxYear = getCurrentAcademicYear(now);
   const safeMax = Math.max(startYear, maxYear);
   const years: number[] = [];
   for (let y = safeMax; y >= startYear; y--) {

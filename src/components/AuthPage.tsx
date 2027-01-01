@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import {
   FUTIA_SCHOOLS,
+  STUDENT_LEVELS,
   formatRegSuffix,
   getAvailableAdmissionYears,
+  getExpectedLevelForYear,
   loadStoredAccounts,
   saveCurrentUser,
   saveStoredAccounts,
@@ -57,6 +59,7 @@ export default function AuthPage({
   const [age, setAge] = useState("");
   const [email, setEmail] = useState("");
   const [admissionYear, setAdmissionYear] = useState("");
+  const [level, setLevel] = useState("");
   const [schoolCode, setSchoolCode] = useState("");
   const [departmentCode, setDepartmentCode] = useState("");
   const [regSuffix, setRegSuffix] = useState("");
@@ -68,6 +71,19 @@ export default function AuthPage({
   const [error, setError] = useState<string | null>(null);
 
   const admissionYears = useMemo(() => getAvailableAdmissionYears(), []);
+
+  const expectedLevel = useMemo(() => {
+    if (!admissionYear) return null;
+    return getExpectedLevelForYear(Number(admissionYear));
+  }, [admissionYear]);
+
+  const levelMismatchMessage = useMemo(() => {
+    if (!admissionYear || !level || expectedLevel === null) return null;
+    if (Number(level) !== expectedLevel) {
+      return `Year of admission ${admissionYear} corresponds to ${expectedLevel} Level (you selected ${level} Level).`;
+    }
+    return null;
+  }, [admissionYear, level, expectedLevel]);
 
   const selectedSchool = useMemo(
     () => FUTIA_SCHOOLS.find((s) => s.code === schoolCode) ?? null,
@@ -247,6 +263,19 @@ export default function AuthPage({
       return;
     }
 
+    if (!level) {
+      setError("Please select your level.");
+      return;
+    }
+
+    const expected = getExpectedLevelForYear(Number(admissionYear));
+    if (Number(level) !== expected) {
+      setError(
+        `Your selected level (${level} Level) does not match your year of admission (${admissionYear} → ${expected} Level).`
+      );
+      return;
+    }
+
     if (!selectedSchool) {
       setError("Please select your School / Faculty.");
       return;
@@ -298,6 +327,7 @@ export default function AuthPage({
       age: parsedAge,
       email: normalizedEmail,
       admissionYear: Number(admissionYear),
+      level: Number(level),
       schoolCode: selectedSchool.code,
       schoolName: selectedSchool.name,
       departmentCode: selectedDepartment.code,
@@ -814,6 +844,29 @@ export default function AuthPage({
                     label: String(yr),
                   }))}
                 />
+              </div>
+
+              {/* Level */}
+              <div>
+                <label htmlFor="futian-level" className={labelClass}>
+                  Level
+                </label>
+                <LiquidGlassSelect
+                  id="futian-level"
+                  label="Select Level"
+                  placeholder="Select level"
+                  value={level}
+                  onChange={setLevel}
+                  options={STUDENT_LEVELS.map((lvl) => ({
+                    value: String(lvl),
+                    label: `${lvl} Level`,
+                  }))}
+                />
+                {levelMismatchMessage && (
+                  <p className="danger-text mt-1 px-0.5 text-[12px] font-medium">
+                    {levelMismatchMessage}
+                  </p>
+                )}
               </div>
 
               {/* School / Faculty */}
