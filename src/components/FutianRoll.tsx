@@ -5012,6 +5012,48 @@ export default function FutianRoll() {
                       </button>
                     );
                   })}
+
+                  <div className="my-1.5 border-t border-foreground/10" />
+
+                  <a
+                    href="/ad-center"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] border border-transparent px-3 py-2.5 text-left text-[14.5px] font-medium text-foreground/82 transition-all duration-150 hover:bg-foreground/6 hover:text-foreground active:scale-[0.99]"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center opacity-85">
+                        <svg
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m3 11 18-5v12L3 14v-3z" />
+                          <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+                        </svg>
+                      </span>
+                      <span className="truncate">Ad Center</span>
+                    </span>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0 opacity-45"
+                    >
+                      <path d="M7 17 17 7" />
+                      <path d="M7 7h10v10" />
+                    </svg>
+                  </a>
                 </nav>
 
                 <div
