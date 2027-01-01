@@ -618,6 +618,12 @@ export default function FutianRoll() {
   const [secConfirmPass, setSecConfirmPass] = useState("");
   const [secError, setSecError] = useState<string | null>(null);
   const [secSuccess, setSecSuccess] = useState<string | null>(null);
+  const [supportEmailCopied, setSupportEmailCopied] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState({
+    campusUpdates: true,
+    chatResponses: true,
+    soundEffects: false,
+  });
   const searchPresence = useAnimatedPresence(searchOpen, 200);
   const historyPresence = useAnimatedPresence(historyOpen, 200);
   const settingsPresence = useAnimatedPresence(settingsOpen, 200);
@@ -1714,6 +1720,49 @@ export default function FutianRoll() {
       // ignore storage errors
     }
     setCurrentUser(loadCurrentUser());
+    try {
+      const rawNotifs = window.localStorage.getItem("futian-notifications");
+      if (rawNotifs) {
+        const parsed = JSON.parse(rawNotifs);
+        if (parsed && typeof parsed === "object") {
+          setNotifPrefs({
+            campusUpdates: Boolean(parsed.campusUpdates ?? true),
+            chatResponses: Boolean(parsed.chatResponses ?? true),
+            soundEffects: Boolean(parsed.soundEffects ?? false),
+          });
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleNotifPref = useCallback(
+    (key: "campusUpdates" | "chatResponses" | "soundEffects") => {
+      setNotifPrefs((prev) => {
+        const next = { ...prev, [key]: !prev[key] };
+        try {
+          window.localStorage.setItem("futian-notifications", JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleCopySupportEmail = useCallback(() => {
+    const emailText = "hellofutian@gmail.com";
+    const done = () => {
+      setSupportEmailCopied(true);
+      window.setTimeout(() => setSupportEmailCopied(false), 1600);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(emailText).then(done).catch(done);
+    } else {
+      done();
+    }
   }, []);
 
   const handleOpenAuth = useCallback((mode: "login" | "signup") => {
@@ -4177,8 +4226,161 @@ export default function FutianRoll() {
             );
           }
 
+          if (settingsSection === "help") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Help and support
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Have a question, feedback, or need help with FUTIAN?
+                </p>
+
+                <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium text-foreground/55">
+                      Support Email
+                    </p>
+                    <a
+                      href="mailto:hellofutian@gmail.com"
+                      className="mt-0.5 block truncate text-[14.5px] font-semibold text-foreground underline-offset-2 hover:underline"
+                    >
+                      hellofutian@gmail.com
+                    </a>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopySupportEmail}
+                      className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-95"
+                    >
+                      {supportEmailCopied ? "Copied" : "Copy"}
+                    </button>
+                    <a
+                      href="mailto:hellofutian@gmail.com"
+                      className="cursor-pointer rounded-full bg-foreground px-4 py-1.5 text-[12.5px] font-medium text-background transition-transform active:scale-95"
+                    >
+                      Email us
+                    </a>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "notification") {
+            const items: {
+              key: "campusUpdates" | "chatResponses" | "soundEffects";
+              title: string;
+              desc: string;
+            }[] = [
+              {
+                key: "campusUpdates",
+                title: "Campus updates",
+                desc: "Alerts for FUTIA announcements, notices, and deadlines",
+              },
+              {
+                key: "chatResponses",
+                title: "Chat responses",
+                desc: "Notify when a reply finishes while you are away",
+              },
+              {
+                key: "soundEffects",
+                title: "Sound effects",
+                desc: "Subtle notification and interaction sounds",
+              },
+            ];
+
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Notification
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Choose which alerts you want from FUTIAN
+                </p>
+
+                <div className="mt-5 flex flex-col divide-y divide-border-subtle rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4">
+                  {items.map((item) => {
+                    const enabled = notifPrefs[item.key];
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-3 py-3.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[14px] font-medium text-foreground">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[12.5px] text-foreground/55">
+                            {item.desc}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={item.title}
+                          onClick={() => toggleNotifPref(item.key)}
+                          className={`relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${
+                            enabled ? "bg-foreground" : "bg-foreground/20"
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-background shadow-sm transition-transform duration-200 ${
+                              enabled ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+
           if (settingsSection === "account") {
-            if (!currentUser) return null;
+            if (!currentUser) {
+              return (
+                <div className="flex flex-col">
+                  <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                    Account
+                  </h3>
+                  <div className="mt-6 flex flex-col items-start gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-5">
+                    <p className="text-[14px] font-medium text-foreground">
+                      Not signed in
+                    </p>
+                    <p className="text-[13px] leading-relaxed text-foreground/60">
+                      Log in or create a FUTIAN student account to view your profile, school, department, and registration number here.
+                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCloseSettings();
+                          handleOpenAuth("signup");
+                        }}
+                        className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-transform active:scale-95"
+                      >
+                        Sign up
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCloseSettings();
+                          handleOpenAuth("login");
+                        }}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-95"
+                      >
+                        Log in
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div className="flex flex-col">
                 <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
