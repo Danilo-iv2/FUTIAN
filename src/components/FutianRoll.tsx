@@ -5,6 +5,7 @@ import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LibraryView from "@/components/LibraryView";
+import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
 import {
   formatDobDisplay,
   getUserFirstName,
@@ -622,6 +623,21 @@ export default function FutianRoll() {
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
+  const [updateItems] = useState<UpdateItem[]>([]);
+  const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
+  const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
+  const handleMarkUpdateRead = useCallback((id: string) => {
+    setReadUpdateIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        window.localStorage.setItem("futian-read-updates", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthViewMode>("login");
   const [secCurrentPass, setSecCurrentPass] = useState("");
@@ -2355,6 +2371,14 @@ export default function FutianRoll() {
         hasSavedAuthView = true;
       }
 
+      const rawReadUpdates = window.localStorage.getItem("futian-read-updates");
+      if (rawReadUpdates) {
+        const parsedRead = JSON.parse(rawReadUpdates) as string[];
+        if (Array.isArray(parsedRead)) {
+          setReadUpdateIds(parsedRead.filter((id) => typeof id === "string"));
+        }
+      }
+
       const rawSessions = window.sessionStorage.getItem("futian-sessions");
       const savedActiveId = window.sessionStorage.getItem("futian-active-chat");
       if (rawSessions) {
@@ -2619,20 +2643,28 @@ export default function FutianRoll() {
                 id: "update" as SideMenuId,
                 label: "Update",
                 icon: (
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                  </svg>
+                  <span className="relative inline-flex items-center justify-center">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                    </svg>
+                    {hasUnreadUpdates && (
+                      <span
+                        aria-label="New updates available"
+                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent ring-2 ring-background"
+                      />
+                    )}
+                  </span>
                 ),
               },
               {
@@ -3552,20 +3584,28 @@ export default function FutianRoll() {
                       : "text-foreground/60 hover:text-foreground"
                   }`}
                 >
-                  <svg
-                    width="21"
-                    height="21"
-                    viewBox="0 0 24 24"
-                    fill={activeTab === "update" ? "currentColor" : "none"}
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                  </svg>
+                  <span className="relative inline-flex items-center justify-center">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill={activeTab === "update" ? "currentColor" : "none"}
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                    </svg>
+                    {hasUnreadUpdates && (
+                      <span
+                        aria-label="New updates available"
+                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent ring-2 ring-background"
+                      />
+                    )}
+                  </span>
                   <span className="text-[11px] font-medium leading-none tracking-tight">
                     Update
                   </span>
@@ -3657,6 +3697,17 @@ export default function FutianRoll() {
             <LibraryView
               items={[]}
               currentUser={currentUser}
+              onOpenAuth={handleOpenAuth}
+            />
+          )}
+
+          {/* Updates tab view (empty by default until connected to database) */}
+          {activeTab === "update" && (
+            <UpdatesView
+              items={updateItems}
+              readIds={readUpdateIds}
+              currentUser={currentUser}
+              onMarkRead={handleMarkUpdateRead}
               onOpenAuth={handleOpenAuth}
             />
           )}
