@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
+import LibraryView from "@/components/LibraryView";
 import {
   formatDobDisplay,
   getUserFirstName,
@@ -1502,6 +1503,11 @@ export default function FutianRoll() {
       const stretchY = dist === 1 ? 0.8 : dist === 2 ? 0.75 : 0.71;
       setActiveTab(next);
       setTabSquish((prev) => ({ key: prev.key + 1, x: stretchX, y: stretchY }));
+      try {
+        window.sessionStorage.setItem("futian-active-tab", next);
+      } catch {
+        // ignore storage errors
+      }
     },
     [activeTab]
   );
@@ -2323,7 +2329,21 @@ export default function FutianRoll() {
   useEffect(() => {
     let hasActiveChat = false;
     let hasSavedAuthView = false;
+    let hasSavedNonChatTab = false;
     try {
+      const savedTab = window.sessionStorage.getItem("futian-active-tab");
+      if (
+        savedTab === "chat" ||
+        savedTab === "library" ||
+        savedTab === "update" ||
+        savedTab === "map"
+      ) {
+        setActiveTab(savedTab);
+        if (savedTab !== "chat") {
+          hasSavedNonChatTab = true;
+        }
+      }
+
       const savedAuthView = window.sessionStorage.getItem("futian-auth-view");
       if (
         savedAuthView === "login" ||
@@ -2357,8 +2377,8 @@ export default function FutianRoll() {
     }
     sessionsHydratedRef.current = true;
 
-    if (hasActiveChat || hasSavedAuthView) {
-      // Skip the rolling welcome screen completely when resuming an active chat or Login/Sign Up page
+    if (hasActiveChat || hasSavedAuthView || hasSavedNonChatTab) {
+      // Skip the rolling welcome screen completely when resuming an active chat, Auth view, or non-chat tab
       clearScheduled();
       applyFrame(TOTAL_ANIM_STEPS);
       scheduleMaskTracking(250);
@@ -2884,8 +2904,8 @@ export default function FutianRoll() {
               </svg>
             </button>
 
-            {/* Top-right split Liquid Glass capsule (appears once a message is sent) */}
-            {messages.length > 0 && (
+            {/* Top-right split Liquid Glass capsule (appears on Chat tab once a message is sent) */}
+            {activeTab === "chat" && messages.length > 0 && (
               <div
                 ref={chatMenuRef}
                 onClick={(e) => e.stopPropagation()}
@@ -3095,7 +3115,7 @@ export default function FutianRoll() {
             )}
 
             {/* Floating Liquid Glass "Find in chat" bar */}
-            {findPresence.rendered && messages.length > 0 && (
+            {activeTab === "chat" && findPresence.rendered && messages.length > 0 && (
               <div
                 onClick={(e) => e.stopPropagation()}
                 className={`${
@@ -3207,7 +3227,7 @@ export default function FutianRoll() {
                 pointerEvents: "none",
               }}
             >
-              {/* Liquid Glass chat input bar (expands cleanly before text hits the mic button or when voice mic is active) */}
+              {/* Liquid Glass chat input bar (Chat tab only; hides on Library, Update, and Map) */}
               <form
                 ref={formRef}
                 autoComplete="off"
@@ -3216,6 +3236,8 @@ export default function FutianRoll() {
                   sendPromptMessage();
                 }}
                 className={`liquid-glass-pill flex w-full min-w-0 overflow-hidden pb-1.5 pl-4 pr-1.5 transition-[border-radius,padding] duration-200 ${
+                  activeTab !== "chat" ? "hidden" : ""
+                } ${
                   isComposerExpanded
                     ? "flex-col items-stretch gap-2 rounded-[26px] pt-3"
                     : "flex-row items-center gap-2 rounded-[26px] pt-1.5"
@@ -3630,8 +3652,17 @@ export default function FutianRoll() {
             </div>
           </div>
 
-          {/* Temporary in-memory chat messages (clears on refresh); masked to fade behind top bar, bottom dock, and open options dropdown */}
-          {messages.length > 0 && (
+          {/* Library tab view (empty by default until connected to database) */}
+          {activeTab === "library" && (
+            <LibraryView
+              items={[]}
+              currentUser={currentUser}
+              onOpenAuth={handleOpenAuth}
+            />
+          )}
+
+          {/* Temporary in-memory chat messages (Chat tab only); masked to fade behind top bar, bottom dock, and open options dropdown */}
+          {activeTab === "chat" && messages.length > 0 && (
             <div className="chat-thread-mask pointer-events-none absolute inset-0 z-10">
               <div
                 ref={chatDropdownMaskRef}
@@ -3745,10 +3776,12 @@ export default function FutianRoll() {
             </div>
           )}
 
-          {/* Foreground thick bold FUTIAN rolling text (full bold; only areas covered by bubbles/Copy/Edit/composer fade) */}
+          {/* Foreground thick bold FUTIAN rolling text (Chat tab only; full bold; only areas covered by bubbles/Copy/Edit/composer fade) */}
           <div
             ref={wordMaskRef}
-            className="pointer-events-none relative z-[5] flex items-center justify-center"
+            className={`pointer-events-none relative z-[5] flex items-center justify-center ${
+              activeTab !== "chat" ? "hidden" : ""
+            }`}
           >
             <div
               ref={wordRef}
