@@ -4321,7 +4321,7 @@ export default function FutianRoll() {
                   About FUTIAN
                 </h3>
                 <p className="mt-1 text-[13.5px] text-foreground/60">
-                  AI Campus Companion for Federal University of Technology, Ikot Abasi (FUTIA)
+                  Federal University of Technology Intelligent Assistant Network
                 </p>
 
                 <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 text-[13.5px]">
