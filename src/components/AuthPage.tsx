@@ -732,74 +732,36 @@ export default function AuthPage({
             </form>
           ) : (
             <form onSubmit={handleSignupSubmit} noValidate className="flex flex-col gap-3.5">
-              {/* Surname & Other Names */}
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="futian-surname" className={labelClass}>
-                    Surname
-                  </label>
-                  <input
-                    id="futian-surname"
-                    type="text"
-                    value={surname}
-                    onChange={(e) => setSurname(e.target.value)}
-                    placeholder="e.g. Okonkwo"
-                    autoComplete="family-name"
-                    className={inputClass}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="futian-other-names" className={labelClass}>
-                    Other Names (1 or 2)
-                  </label>
-                  <input
-                    id="futian-other-names"
-                    type="text"
-                    value={otherNames}
-                    onChange={(e) => setOtherNames(e.target.value)}
-                    placeholder="e.g. Daniel Chidi"
-                    autoComplete="given-name"
-                    className={inputClass}
-                  />
-                </div>
+              {/* Surname */}
+              <div>
+                <label htmlFor="futian-surname" className={labelClass}>
+                  Surname
+                </label>
+                <input
+                  id="futian-surname"
+                  type="text"
+                  value={surname}
+                  onChange={(e) => setSurname(e.target.value)}
+                  placeholder="e.g. Okonkwo"
+                  autoComplete="family-name"
+                  className={inputClass}
+                />
               </div>
 
-              {/* Age & Year of Admission */}
-              <div className="grid grid-cols-2 gap-3.5">
-                <div>
-                  <label htmlFor="futian-age" className={labelClass}>
-                    Age
-                  </label>
-                  <LiquidGlassSelect
-                    id="futian-age"
-                    label="Select Age"
-                    placeholder="Select age"
-                    value={age}
-                    onChange={setAge}
-                    options={AGE_OPTIONS.map((a) => ({
-                      value: String(a),
-                      label: String(a),
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="futian-admission-year" className={labelClass}>
-                    Year of Admission
-                  </label>
-                  <LiquidGlassSelect
-                    id="futian-admission-year"
-                    label="Year of Admission"
-                    placeholder="Select year"
-                    value={admissionYear}
-                    onChange={setAdmissionYear}
-                    options={admissionYears.map((yr) => ({
-                      value: String(yr),
-                      label: String(yr),
-                    }))}
-                  />
-                </div>
+              {/* Other Names */}
+              <div>
+                <label htmlFor="futian-other-names" className={labelClass}>
+                  Other Names (1 or 2)
+                </label>
+                <input
+                  id="futian-other-names"
+                  type="text"
+                  value={otherNames}
+                  onChange={(e) => setOtherNames(e.target.value)}
+                  placeholder="e.g. Daniel Chidi"
+                  autoComplete="given-name"
+                  className={inputClass}
+                />
               </div>
 
               {/* Email */}
@@ -815,6 +777,42 @@ export default function AuthPage({
                   placeholder="name@example.com"
                   autoComplete="email"
                   className={inputClass}
+                />
+              </div>
+
+              {/* Age */}
+              <div>
+                <label htmlFor="futian-age" className={labelClass}>
+                  Age
+                </label>
+                <LiquidGlassSelect
+                  id="futian-age"
+                  label="Select Age"
+                  placeholder="Select age"
+                  value={age}
+                  onChange={setAge}
+                  options={AGE_OPTIONS.map((a) => ({
+                    value: String(a),
+                    label: String(a),
+                  }))}
+                />
+              </div>
+
+              {/* Year of Admission */}
+              <div>
+                <label htmlFor="futian-admission-year" className={labelClass}>
+                  Year of Admission
+                </label>
+                <LiquidGlassSelect
+                  id="futian-admission-year"
+                  label="Year of Admission"
+                  placeholder="Select year"
+                  value={admissionYear}
+                  onChange={setAdmissionYear}
+                  options={admissionYears.map((yr) => ({
+                    value: String(yr),
+                    label: String(yr),
+                  }))}
                 />
               </div>
 
