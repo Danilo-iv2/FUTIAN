@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
+import AuthPage from "@/components/AuthPage";
+import {
+  loadCurrentUser,
+  loadStoredAccounts,
+  saveCurrentUser,
+  saveStoredAccounts,
+  validatePassword,
+  type FutianUser,
+} from "@/lib/futiaSchools";
 
 const TARGET_WORD = "FUTIAN";
 const A_CODE = "A".charCodeAt(0);
@@ -601,10 +610,19 @@ export default function FutianRoll() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [secCurrentPass, setSecCurrentPass] = useState("");
+  const [secNewPass, setSecNewPass] = useState("");
+  const [secConfirmPass, setSecConfirmPass] = useState("");
+  const [secError, setSecError] = useState<string | null>(null);
+  const [secSuccess, setSecSuccess] = useState<string | null>(null);
   const searchPresence = useAnimatedPresence(searchOpen, 200);
   const historyPresence = useAnimatedPresence(historyOpen, 200);
   const settingsPresence = useAnimatedPresence(settingsOpen, 200);
   const findPresence = useAnimatedPresence(findInChatOpen, 200);
+  const authPresence = useAnimatedPresence(authOpen, 200);
   const [textExpanded, setTextExpanded] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -1685,7 +1703,7 @@ export default function FutianRoll() {
     [findMatches.length]
   );
 
-  // Load saved theme preference once on mount & apply to <html data-theme="...">
+  // Load saved theme preference and signed-in user once on mount
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("futian-theme");
@@ -1695,7 +1713,72 @@ export default function FutianRoll() {
     } catch {
       // ignore storage errors
     }
+    setCurrentUser(loadCurrentUser());
   }, []);
+
+  const handleOpenAuth = useCallback((mode: "login" | "signup") => {
+    setAuthMode(mode);
+    setAuthOpen(true);
+  }, []);
+
+  const handleCloseAuth = useCallback(() => {
+    setAuthOpen(false);
+  }, []);
+
+  const handleAuthSuccess = useCallback(
+    (user: FutianUser) => {
+      setCurrentUser(user);
+      setAuthOpen(false);
+      closeMenu();
+    },
+    [closeMenu]
+  );
+
+  const handleLogout = useCallback(() => {
+    saveCurrentUser(null);
+    setCurrentUser(null);
+    setSecCurrentPass("");
+    setSecNewPass("");
+    setSecConfirmPass("");
+    setSecError(null);
+    setSecSuccess(null);
+  }, []);
+
+  const handleChangePassword = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      setSecError(null);
+      setSecSuccess(null);
+
+      if (secCurrentPass !== currentUser.password) {
+        setSecError("Current password is incorrect.");
+        return;
+      }
+      const passErr = validatePassword(secNewPass);
+      if (passErr) {
+        setSecError(passErr);
+        return;
+      }
+      if (secNewPass !== secConfirmPass) {
+        setSecError("New passwords do not match.");
+        return;
+      }
+
+      const updatedUser: FutianUser = { ...currentUser, password: secNewPass };
+      const accounts = loadStoredAccounts().map((a) =>
+        a.id === currentUser.id ? updatedUser : a
+      );
+      saveStoredAccounts(accounts);
+      saveCurrentUser(updatedUser);
+      setCurrentUser(updatedUser);
+      setSecCurrentPass("");
+      setSecNewPass("");
+      setSecConfirmPass("");
+      setSecSuccess("Password updated.");
+    },
+    [currentUser, secConfirmPass, secCurrentPass, secNewPass]
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1730,7 +1813,17 @@ export default function FutianRoll() {
         // Keep side menu open and tilted while Settings and More modal opens on top
         setSettingsSection(null);
         setConfirmClearAll(false);
+        setSecError(null);
+        setSecSuccess(null);
         setSettingsOpen(true);
+      } else if (id === "auth") {
+        if (currentUser) {
+          setSettingsSection("account");
+          setConfirmClearAll(false);
+          setSettingsOpen(true);
+        } else {
+          handleOpenAuth("login");
+        }
       } else if (id === "new-chat") {
         startNewChat();
         handleSelectTab("chat");
@@ -1744,7 +1837,7 @@ export default function FutianRoll() {
         closeMenu();
       }
     },
-    [closeMenu, handleSelectTab, startNewChat]
+    [closeMenu, currentUser, handleOpenAuth, handleSelectTab, startNewChat]
   );
 
   const handleCloseSearch = useCallback(() => {
@@ -1894,7 +1987,9 @@ export default function FutianRoll() {
         return;
       }
       if (e.key === "Escape") {
-        if (renamingChat) {
+        if (authOpen) {
+          handleCloseAuth();
+        } else if (renamingChat) {
           setRenamingChat(null);
           setRenameDraft("");
         } else if (deletingChat) {
@@ -1921,7 +2016,7 @@ export default function FutianRoll() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, editingMessage, renamingChat, deletingChat, historyMenuChatId, historyOpen, settingsOpen, searchOpen, findInChatOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseFindInChat, handleCloseHistory, handleCloseSettings]);
+  }, [authOpen, menuOpen, editingMessage, renamingChat, deletingChat, historyMenuChatId, historyOpen, settingsOpen, searchOpen, findInChatOpen, chatMenuOpen, closeMenu, handleCancelEdit, handleCloseAuth, handleCloseFindInChat, handleCloseHistory, handleCloseSettings]);
 
   useEffect(() => {
     setGlassMaps(
@@ -2486,7 +2581,18 @@ export default function FutianRoll() {
                   <path d="M5 20a7 7 0 0 1 14 0" />
                 </svg>
               </span>
-              <span className="truncate">Login or Sign Up</span>
+              {currentUser ? (
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate leading-tight text-foreground">
+                    {currentUser.surname} {currentUser.otherNames.split(" ")[0]}
+                  </span>
+                  <span className="block truncate font-mono text-[11px] text-foreground/50">
+                    {currentUser.regNumber}
+                  </span>
+                </span>
+              ) : (
+                <span className="truncate">Login or Sign Up</span>
+              )}
             </button>
           </div>
         </nav>
@@ -3983,29 +4089,170 @@ export default function FutianRoll() {
                 <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
                   Security
                 </h3>
-                <div className="mt-6 flex flex-col items-start gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-5">
-                  <p className="text-[14px] font-medium text-foreground">
-                    Account required
-                  </p>
-                  <p className="text-[13px] leading-relaxed text-foreground/60">
-                    Sign up or log in to manage security settings for your FUTIAN account.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleCloseSettings();
-                      setActiveMenuItem("auth");
-                    }}
-                    className="mt-1 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-transform active:scale-95"
+                {currentUser ? (
+                  <form
+                    onSubmit={handleChangePassword}
+                    noValidate
+                    className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4"
                   >
-                    Sign up
-                  </button>
+                    <p className="text-[14px] font-medium text-foreground">
+                      Change password
+                    </p>
+                    {secError && (
+                      <p className="danger-text text-[12.5px] font-medium">
+                        {secError}
+                      </p>
+                    )}
+                    {secSuccess && (
+                      <p className="text-[12.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                        {secSuccess}
+                      </p>
+                    )}
+                    <input
+                      type="password"
+                      value={secCurrentPass}
+                      onChange={(e) => setSecCurrentPass(e.target.value)}
+                      placeholder="Current password"
+                      autoComplete="current-password"
+                      className="w-full rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 text-[14px] text-foreground outline-none focus:border-foreground/30"
+                    />
+                    <input
+                      type="password"
+                      value={secNewPass}
+                      onChange={(e) => setSecNewPass(e.target.value)}
+                      placeholder="New password (min. 6 characters)"
+                      autoComplete="new-password"
+                      className="w-full rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 text-[14px] text-foreground outline-none focus:border-foreground/30"
+                    />
+                    <input
+                      type="password"
+                      value={secConfirmPass}
+                      onChange={(e) => setSecConfirmPass(e.target.value)}
+                      placeholder="Retype new password"
+                      autoComplete="new-password"
+                      className="w-full rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 text-[14px] text-foreground outline-none focus:border-foreground/30"
+                    />
+                    <div className="mt-1 flex items-center justify-end gap-2">
+                      <button
+                        type="submit"
+                        className="cursor-pointer rounded-full bg-foreground px-4 py-1.5 text-[13px] font-medium text-background transition-transform active:scale-95"
+                      >
+                        Update password
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="mt-6 flex flex-col items-start gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-5">
+                    <p className="text-[14px] font-medium text-foreground">
+                      Account required
+                    </p>
+                    <p className="text-[13px] leading-relaxed text-foreground/60">
+                      Sign up or log in to manage security settings for your FUTIAN account.
+                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCloseSettings();
+                          handleOpenAuth("signup");
+                        }}
+                        className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-transform active:scale-95"
+                      >
+                        Sign up
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCloseSettings();
+                          handleOpenAuth("login");
+                        }}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-95"
+                      >
+                        Log in
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (settingsSection === "account") {
+            if (!currentUser) return null;
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Account
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Your FUTIAN student profile stored on this device
+                </p>
+
+                <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+                    <div>
+                      <p className="text-[15.5px] font-semibold text-foreground">
+                        {currentUser.surname} {currentUser.otherNames}
+                      </p>
+                      <p className="text-[12.5px] text-foreground/55">
+                        {currentUser.email}
+                      </p>
+                    </div>
+                    <span className="liquid-glass-chip rounded-full px-3 py-1 font-mono text-[12px] font-semibold text-foreground">
+                      {currentUser.regNumber}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 text-[13px] sm:grid-cols-2">
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        School / Faculty
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.schoolName} ({currentUser.schoolCode})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Department
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.departmentName} ({currentUser.departmentCode})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Year of Admission
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.admissionYear}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11.5px] text-foreground/50">
+                        Age
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {currentUser.age}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-1 flex justify-end border-t border-border-subtle pt-3">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="danger-text cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-4 py-1.5 text-[12.5px] font-medium transition-all hover:bg-red-500/15 active:scale-95"
+                    >
+                      Log out
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           }
 
-          // Help and support, Notification, Account, and initial unselected state remain blank
+          // Help and support, Notification, and initial unselected state remain blank
           return null;
         };
 
@@ -4449,6 +4696,16 @@ export default function FutianRoll() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Full-page Login / Sign Up experience */}
+      {authPresence.rendered && (
+        <AuthPage
+          initialMode={authMode}
+          closing={authPresence.closing}
+          onClose={handleCloseAuth}
+          onAuthSuccess={handleAuthSuccess}
+        />
       )}
 
       {/* Small Liquid Glass modal for editing a sent chat bubble */}
