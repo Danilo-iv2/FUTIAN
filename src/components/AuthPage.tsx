@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import {
   FUTIA_SCHOOLS,
   formatRegSuffix,
@@ -474,38 +475,34 @@ export default function AuthPage({
                   <label htmlFor="futian-age" className={labelClass}>
                     Age
                   </label>
-                  <select
+                  <LiquidGlassSelect
                     id="futian-age"
+                    label="Select Age"
+                    placeholder="Select age"
                     value={age}
-                    onChange={(e) => setAge(e.target.value)}
-                    className={`${inputClass} cursor-pointer bg-background`}
-                  >
-                    <option value="">Select age</option>
-                    {AGE_OPTIONS.map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAge}
+                    options={AGE_OPTIONS.map((a) => ({
+                      value: String(a),
+                      label: String(a),
+                    }))}
+                  />
                 </div>
 
                 <div>
                   <label htmlFor="futian-admission-year" className={labelClass}>
                     Year of Admission
                   </label>
-                  <select
+                  <LiquidGlassSelect
                     id="futian-admission-year"
+                    label="Year of Admission"
+                    placeholder="Select year"
                     value={admissionYear}
-                    onChange={(e) => setAdmissionYear(e.target.value)}
-                    className={`${inputClass} cursor-pointer bg-background`}
-                  >
-                    <option value="">Select year</option>
-                    {admissionYears.map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setAdmissionYear}
+                    options={admissionYears.map((yr) => ({
+                      value: String(yr),
+                      label: String(yr),
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -530,22 +527,21 @@ export default function AuthPage({
                 <label htmlFor="futian-school" className={labelClass}>
                   School / Faculty
                 </label>
-                <select
+                <LiquidGlassSelect
                   id="futian-school"
+                  label="School / Faculty"
+                  placeholder="Select School / Faculty"
                   value={schoolCode}
-                  onChange={(e) => {
-                    setSchoolCode(e.target.value);
+                  onChange={(next) => {
+                    setSchoolCode(next);
                     setDepartmentCode("");
                   }}
-                  className={`${inputClass} cursor-pointer bg-background`}
-                >
-                  <option value="">Select School / Faculty</option>
-                  {FUTIA_SCHOOLS.map((school) => (
-                    <option key={school.code} value={school.code}>
-                      {school.name} ({school.code})
-                    </option>
-                  ))}
-                </select>
+                  options={FUTIA_SCHOOLS.map((school) => ({
+                    value: school.code,
+                    label: school.name,
+                    badge: school.code,
+                  }))}
+                />
               </div>
 
               {/* Department */}
@@ -553,22 +549,23 @@ export default function AuthPage({
                 <label htmlFor="futian-department" className={labelClass}>
                   Department
                 </label>
-                <select
+                <LiquidGlassSelect
                   id="futian-department"
+                  label="Department"
+                  placeholder={
+                    selectedSchool
+                      ? "Select Department"
+                      : "Select School / Faculty first"
+                  }
                   value={departmentCode}
                   disabled={!selectedSchool}
-                  onChange={(e) => setDepartmentCode(e.target.value)}
-                  className={`${inputClass} cursor-pointer bg-background disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  <option value="">
-                    {selectedSchool ? "Select Department" : "Select School / Faculty first"}
-                  </option>
-                  {selectedSchool?.departments.map((dept) => (
-                    <option key={dept.code} value={dept.code}>
-                      {dept.name} ({dept.code})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setDepartmentCode}
+                  options={(selectedSchool?.departments ?? []).map((dept) => ({
+                    value: dept.code,
+                    label: dept.name,
+                    badge: dept.code,
+                  }))}
+                />
               </div>
 
               {/* Auto-prefixed Reg Number */}
