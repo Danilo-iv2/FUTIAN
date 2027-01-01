@@ -3,10 +3,13 @@
 import { useMemo, useState } from "react";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import {
+  DOB_MONTHS,
   FUTIA_SCHOOLS,
   STUDENT_LEVELS,
+  calculateAgeFromDob,
   formatRegSuffix,
   getAvailableAdmissionYears,
+  getDaysInMonth,
   getExpectedLevelForYear,
   loadStoredAccounts,
   saveCurrentUser,
@@ -25,8 +28,6 @@ interface AuthPageProps {
   onClose: () => void;
   onAuthSuccess: (user: FutianUser) => void;
 }
-
-const AGE_OPTIONS = Array.from({ length: 46 }, (_, i) => i + 15); // 15 to 60
 
 export default function AuthPage({
   initialMode,
@@ -56,7 +57,9 @@ export default function AuthPage({
   // Sign up state
   const [surname, setSurname] = useState("");
   const [otherNames, setOtherNames] = useState("");
-  const [age, setAge] = useState("");
+  const [dobDay, setDobDay] = useState("");
+  const [dobMonth, setDobMonth] = useState("");
+  const [dobYear, setDobYear] = useState("");
   const [email, setEmail] = useState("");
   const [admissionYear, setAdmissionYear] = useState("");
   const [level, setLevel] = useState("");
@@ -71,6 +74,30 @@ export default function AuthPage({
   const [error, setError] = useState<string | null>(null);
 
   const admissionYears = useMemo(() => getAvailableAdmissionYears(), []);
+
+  const dobYears = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const years: number[] = [];
+    for (let y = currentYear - 14; y >= currentYear - 70; y--) {
+      years.push(y);
+    }
+    return years;
+  }, []);
+
+  const dobDaysCount = useMemo(
+    () => getDaysInMonth(Number(dobMonth), Number(dobYear)),
+    [dobMonth, dobYear]
+  );
+
+  const dobDays = useMemo(
+    () => Array.from({ length: dobDaysCount }, (_, i) => i + 1),
+    [dobDaysCount]
+  );
+
+  const computedAge = useMemo(() => {
+    if (!dobDay || !dobMonth || !dobYear) return null;
+    return calculateAgeFromDob(Number(dobDay), Number(dobMonth), Number(dobYear));
+  }, [dobDay, dobMonth, dobYear]);
 
   const expectedLevel = useMemo(() => {
     if (!admissionYear) return null;
@@ -246,9 +273,13 @@ export default function AuthPage({
       return;
     }
 
-    const parsedAge = Number(age);
-    if (!age || Number.isNaN(parsedAge) || parsedAge < 15 || parsedAge > 60) {
-      setError("Please select your age.");
+    if (!dobDay || !dobMonth || !dobYear || computedAge === null) {
+      setError("Please select your complete date of birth (day, month, and year).");
+      return;
+    }
+
+    if (computedAge < 14 || computedAge > 80) {
+      setError("Please enter a valid date of birth.");
       return;
     }
 
@@ -324,7 +355,8 @@ export default function AuthPage({
           : `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       surname: cleanSurname,
       otherNames: cleanOtherNames,
-      age: parsedAge,
+      dateOfBirth: `${dobYear}-${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`,
+      age: computedAge,
       email: normalizedEmail,
       admissionYear: Number(admissionYear),
       level: Number(level),
@@ -810,22 +842,65 @@ export default function AuthPage({
                 />
               </div>
 
-              {/* Age */}
+              {/* Date of Birth (auto-calculates Age) */}
               <div>
-                <label htmlFor="futian-age" className={labelClass}>
-                  Age
-                </label>
-                <LiquidGlassSelect
-                  id="futian-age"
-                  label="Select Age"
-                  placeholder="Select age"
-                  value={age}
-                  onChange={setAge}
-                  options={AGE_OPTIONS.map((a) => ({
-                    value: String(a),
-                    label: String(a),
-                  }))}
-                />
+                <div className="mb-1.5 flex items-center justify-between px-0.5">
+                  <span className="text-[12.5px] font-medium text-foreground/75">
+                    Date of Birth
+                  </span>
+                  {computedAge !== null && (
+                    <span className="liquid-glass-chip rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold text-foreground">
+                      Age: {computedAge}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <LiquidGlassSelect
+                    id="futian-dob-day"
+                    label="Day"
+                    placeholder="Day"
+                    value={dobDay}
+                    onChange={setDobDay}
+                    options={dobDays.map((d) => ({
+                      value: String(d),
+                      label: String(d).padStart(2, "0"),
+                    }))}
+                  />
+                  <LiquidGlassSelect
+                    id="futian-dob-month"
+                    label="Month"
+                    placeholder="Month"
+                    value={dobMonth}
+                    onChange={(nextMonth) => {
+                      setDobMonth(nextMonth);
+                      const maxDays = getDaysInMonth(Number(nextMonth), Number(dobYear));
+                      if (dobDay && Number(dobDay) > maxDays) {
+                        setDobDay(String(maxDays));
+                      }
+                    }}
+                    options={DOB_MONTHS.map((m) => ({
+                      value: m.value,
+                      label: m.label,
+                    }))}
+                  />
+                  <LiquidGlassSelect
+                    id="futian-dob-year"
+                    label="Year"
+                    placeholder="Year"
+                    value={dobYear}
+                    onChange={(nextYear) => {
+                      setDobYear(nextYear);
+                      const maxDays = getDaysInMonth(Number(dobMonth), Number(nextYear));
+                      if (dobDay && Number(dobDay) > maxDays) {
+                        setDobDay(String(maxDays));
+                      }
+                    }}
+                    options={dobYears.map((yr) => ({
+                      value: String(yr),
+                      label: String(yr),
+                    }))}
+                  />
+                </div>
               </div>
 
               {/* Year of Admission */}

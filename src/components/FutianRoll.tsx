@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import {
+  formatDobDisplay,
   loadCurrentUser,
   loadStoredAccounts,
   saveCurrentUser,
@@ -4483,6 +4484,16 @@ export default function FutianRoll() {
                         {currentUser.age}
                       </span>
                     </div>
+                    {currentUser.dateOfBirth && (
+                      <div>
+                        <span className="block text-[11.5px] text-foreground/50">
+                          Date of Birth
+                        </span>
+                        <span className="font-medium text-foreground">
+                          {formatDobDisplay(currentUser.dateOfBirth)}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-1 flex justify-end border-t border-border-subtle pt-3">

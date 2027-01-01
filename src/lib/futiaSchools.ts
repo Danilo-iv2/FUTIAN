@@ -94,6 +94,7 @@ export interface FutianUser {
   id: string;
   surname: string;
   otherNames: string;
+  dateOfBirth?: string; // YYYY-MM-DD
   age: number;
   email: string;
   admissionYear: number;
@@ -105,6 +106,50 @@ export interface FutianUser {
   regNumber: string;
   password: string;
   createdAt: number;
+}
+
+export const DOB_MONTHS = [
+  { value: "1", label: "January" },
+  { value: "2", label: "February" },
+  { value: "3", label: "March" },
+  { value: "4", label: "April" },
+  { value: "5", label: "May" },
+  { value: "6", label: "June" },
+  { value: "7", label: "July" },
+  { value: "8", label: "August" },
+  { value: "9", label: "September" },
+  { value: "10", label: "October" },
+  { value: "11", label: "November" },
+  { value: "12", label: "December" },
+] as const;
+
+export function getDaysInMonth(month: number, year: number): number {
+  if (!month) return 31;
+  const safeYear = year || 2000;
+  return new Date(safeYear, month, 0).getDate();
+}
+
+export function calculateAgeFromDob(
+  day: number,
+  month: number,
+  year: number,
+  now = new Date()
+): number {
+  let age = now.getFullYear() - year;
+  const currentMonth = now.getMonth() + 1;
+  const currentDay = now.getDate();
+  if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+    age -= 1;
+  }
+  return age;
+}
+
+export function formatDobDisplay(iso?: string): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const monthLabel = DOB_MONTHS[m - 1]?.label ?? String(m);
+  return `${d} ${monthLabel} ${y}`;
 }
 
 export const STUDENT_LEVELS = [100, 200, 300, 400, 500] as const;
