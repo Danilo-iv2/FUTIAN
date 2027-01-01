@@ -14,9 +14,12 @@ import {
   type FutianUser,
 } from "@/lib/futiaSchools";
 
+export type AuthViewMode = "login" | "signup" | "forgot";
+
 interface AuthPageProps {
-  initialMode: "login" | "signup";
+  initialMode: AuthViewMode;
   closing?: boolean;
+  onModeChange?: (mode: AuthViewMode) => void;
   onClose: () => void;
   onAuthSuccess: (user: FutianUser) => void;
 }
@@ -26,15 +29,27 @@ const AGE_OPTIONS = Array.from({ length: 46 }, (_, i) => i + 15); // 15 to 60
 export default function AuthPage({
   initialMode,
   closing = false,
+  onModeChange,
   onClose,
   onAuthSuccess,
 }: AuthPageProps) {
-  const [mode, setMode] = useState<"login" | "signup">(initialMode);
+  const [mode, setMode] = useState<AuthViewMode>(initialMode);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  // Forgot password state
+  const [forgotStep, setForgotStep] = useState<"email" | "code" | "reset">("email");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [generatedCode, setGeneratedCode] = useState("");
+  const [codeInput, setCodeInput] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   // Sign up state
   const [surname, setSurname] = useState("");
@@ -74,9 +89,91 @@ export default function AuthPage({
 
   const isPrefixReady = Boolean(admissionYear && schoolCode && departmentCode);
 
-  const switchMode = (next: "login" | "signup") => {
+  const switchMode = (next: AuthViewMode) => {
     setMode(next);
     setError(null);
+    setInfoMessage(null);
+    if (next === "forgot") {
+      setForgotStep("email");
+      setCodeInput("");
+      setResetPassword("");
+      setResetConfirmPassword("");
+      if (loginEmail && !forgotEmail) {
+        setForgotEmail(loginEmail);
+      }
+    }
+    onModeChange?.(next);
+  };
+
+  const handleSendResetCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMessage(null);
+
+    const emailErr = validateEmail(forgotEmail);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+
+    const normalized = forgotEmail.trim().toLowerCase();
+    const accounts = loadStoredAccounts();
+    const exists = accounts.some((a) => a.email.toLowerCase() === normalized);
+    if (!exists) {
+      setError("No account found with this email.");
+      return;
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedCode(code);
+    setCodeInput("");
+    setForgotStep("code");
+    setInfoMessage(`Verification code sent (local preview code: ${code})`);
+  };
+
+  const handleVerifyResetCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (codeInput.trim().length !== 6) {
+      setError("Please enter the 6-digit verification code.");
+      return;
+    }
+    if (codeInput.trim() !== generatedCode) {
+      setError("Invalid verification code. Please check and try again.");
+      return;
+    }
+
+    setInfoMessage(null);
+    setForgotStep("reset");
+  };
+
+  const handleCompletePasswordReset = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const passErr = validatePassword(resetPassword);
+    if (passErr) {
+      setError(passErr);
+      return;
+    }
+    if (resetPassword !== resetConfirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    const normalized = forgotEmail.trim().toLowerCase();
+    const accounts = loadStoredAccounts();
+    const updated = accounts.map((a) =>
+      a.email.toLowerCase() === normalized ? { ...a, password: resetPassword } : a
+    );
+    saveStoredAccounts(updated);
+
+    setLoginEmail(normalized);
+    setLoginPassword("");
+    setMode("login");
+    onModeChange?.("login");
+    setInfoMessage("Password reset successfully. You can now log in.");
   };
 
   const handleLoginSubmit = (e: React.FormEvent) => {
@@ -318,39 +415,55 @@ export default function AuthPage({
           } liquid-glass-strong mx-auto w-full max-w-[480px] rounded-[28px] p-5 sm:p-7`}
         >
           {/* Mode Switcher */}
-          <div className="mb-6 grid grid-cols-2 gap-1 rounded-full border border-border-subtle bg-foreground/[0.05] p-1">
-            <button
-              type="button"
-              onClick={() => switchMode("login")}
-              className={`cursor-pointer rounded-full py-2 text-[14px] font-semibold transition-all duration-150 ${
-                mode === "login"
-                  ? "bg-foreground text-background shadow-sm"
-                  : "text-foreground/70 hover:text-foreground"
-              }`}
-            >
-              Log In
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode("signup")}
-              className={`cursor-pointer rounded-full py-2 text-[14px] font-semibold transition-all duration-150 ${
-                mode === "signup"
-                  ? "bg-foreground text-background shadow-sm"
-                  : "text-foreground/70 hover:text-foreground"
-              }`}
-            >
-              Sign Up
-            </button>
-          </div>
+          {mode !== "forgot" && (
+            <div className="mb-6 grid grid-cols-2 gap-1 rounded-full border border-border-subtle bg-foreground/[0.05] p-1">
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className={`cursor-pointer rounded-full py-2 text-[14px] font-semibold transition-all duration-150 ${
+                  mode === "login"
+                    ? "bg-foreground text-background shadow-sm"
+                    : "text-foreground/70 hover:text-foreground"
+                }`}
+              >
+                Log In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className={`cursor-pointer rounded-full py-2 text-[14px] font-semibold transition-all duration-150 ${
+                  mode === "signup"
+                    ? "bg-foreground text-background shadow-sm"
+                    : "text-foreground/70 hover:text-foreground"
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+          )}
 
           <div className="mb-5">
             <h1 className="text-[22px] font-bold tracking-tight text-foreground">
-              {mode === "login" ? "Welcome back" : "Create your FUTIAN account"}
+              {mode === "login"
+                ? "Welcome back"
+                : mode === "signup"
+                  ? "Create your FUTIAN account"
+                  : forgotStep === "email"
+                    ? "Reset your password"
+                    : forgotStep === "code"
+                      ? "Enter 6-digit code"
+                      : "Set a new password"}
             </h1>
             <p className="mt-1 text-[13.5px] text-foreground/60">
               {mode === "login"
                 ? "Sign in with your email and password."
-                : "Enter your student details to get started."}
+                : mode === "signup"
+                  ? "Enter your student details to get started."
+                  : forgotStep === "email"
+                    ? "Enter your account email and we will send a 6-digit verification code."
+                    : forgotStep === "code"
+                      ? `Enter the 6-digit code sent to ${forgotEmail.trim()}.`
+                      : "Choose a new password for your FUTIAN account."}
             </p>
           </div>
 
@@ -363,7 +476,181 @@ export default function AuthPage({
             </div>
           )}
 
-          {mode === "login" ? (
+          {infoMessage && (
+            <div
+              role="status"
+              className="mb-4 rounded-[16px] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-300"
+            >
+              {infoMessage}
+            </div>
+          )}
+
+          {mode === "forgot" ? (
+            forgotStep === "email" ? (
+              <form onSubmit={handleSendResetCode} noValidate className="flex flex-col gap-4">
+                <div>
+                  <label htmlFor="futian-forgot-email" className={labelClass}>
+                    Email
+                  </label>
+                  <input
+                    id="futian-forgot-email"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    autoComplete="email"
+                    className={inputClass}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
+                >
+                  Send Code
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => switchMode("login")}
+                  className="cursor-pointer text-center text-[13px] font-medium text-foreground/65 transition-colors hover:text-foreground"
+                >
+                  Back to Log In
+                </button>
+              </form>
+            ) : forgotStep === "code" ? (
+              <form onSubmit={handleVerifyResetCode} noValidate className="flex flex-col gap-4">
+                <div>
+                  <label htmlFor="futian-reset-code" className={labelClass}>
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    id="futian-reset-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={codeInput}
+                    onChange={(e) =>
+                      setCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    placeholder="000000"
+                    className={`${inputClass} text-center font-mono text-[20px] tracking-[0.35em]`}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
+                >
+                  Proceed
+                </button>
+
+                <div className="flex items-center justify-between px-1 text-[13px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotStep("email");
+                      setError(null);
+                      setInfoMessage(null);
+                    }}
+                    className="cursor-pointer font-medium text-foreground/65 hover:text-foreground"
+                  >
+                    Change email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendResetCode}
+                    className="cursor-pointer font-semibold text-foreground underline underline-offset-2"
+                  >
+                    Resend code
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleCompletePasswordReset} noValidate className="flex flex-col gap-3.5">
+                <div>
+                  <label htmlFor="futian-new-password" className={labelClass}>
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="futian-new-password"
+                      type={showResetPassword ? "text" : "password"}
+                      value={resetPassword}
+                      onChange={(e) => setResetPassword(e.target.value)}
+                      placeholder="Min. 6 characters"
+                      autoComplete="new-password"
+                      className={`${inputClass} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword((prev) => !prev)}
+                      aria-label={showResetPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-foreground/55 transition-colors hover:text-foreground"
+                    >
+                      {showResetPassword ? (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="futian-new-confirm-password" className={labelClass}>
+                    Retype New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="futian-new-confirm-password"
+                      type={showResetConfirmPassword ? "text" : "password"}
+                      value={resetConfirmPassword}
+                      onChange={(e) => setResetConfirmPassword(e.target.value)}
+                      placeholder="Retype new password"
+                      autoComplete="new-password"
+                      className={`${inputClass} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetConfirmPassword((prev) => !prev)}
+                      aria-label={
+                        showResetConfirmPassword ? "Hide password" : "Show password"
+                      }
+                      className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-foreground/55 transition-colors hover:text-foreground"
+                    >
+                      {showResetConfirmPassword ? (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="mt-2 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
+                >
+                  Reset Password
+                </button>
+              </form>
+            )
+          ) : mode === "login" ? (
             <form onSubmit={handleLoginSubmit} noValidate className="flex flex-col gap-4">
               <div>
                 <label htmlFor="futian-login-email" className={labelClass}>
@@ -414,11 +701,20 @@ export default function AuthPage({
                     )}
                   </button>
                 </div>
+                <div className="mt-1.5 flex justify-end px-0.5">
+                  <button
+                    type="button"
+                    onClick={() => switchMode("forgot")}
+                    className="cursor-pointer text-[12.5px] font-medium text-foreground/65 transition-colors hover:text-foreground"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
               </div>
 
               <button
                 type="submit"
-                className="mt-2 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
+                className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
               >
                 Log In
               </button>
@@ -592,7 +888,7 @@ export default function AuthPage({
                         setRegSuffix(formatRegSuffix(regSuffix));
                       }
                     }}
-                    placeholder={isPrefixReady ? "042" : "Select year, school & dept"}
+                    placeholder={isPrefixReady ? "001" : "Select year, school & dept"}
                     className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-[15px] text-foreground outline-none placeholder:font-sans placeholder:text-[13.5px] placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-50"
                   />
                 </div>

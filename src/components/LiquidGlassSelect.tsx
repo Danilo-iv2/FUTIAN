@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface SelectOption {
   value: string;
@@ -102,97 +103,100 @@ export default function LiquidGlassSelect({
         </svg>
       </button>
 
-      {rendered && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={label}
-          onClick={() => setOpen(false)}
-          className={`${
-            closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
-          } fixed inset-x-0 z-[70] flex items-center justify-center bg-black/32 px-4 py-4 backdrop-blur-[5px]`}
-          style={{
-            top: "var(--vvt, 0px)",
-            height: "var(--vvh, 100dvh)",
-          }}
-        >
+      {rendered &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`liquid-glass-strong ${
-              closing ? "edit-modal-exit" : "edit-modal-enter"
-            } flex max-h-[min(74%,460px)] w-full max-w-[400px] flex-col overflow-hidden rounded-[26px] text-foreground`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={label}
+            onClick={() => setOpen(false)}
+            className={`${
+              closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
+            } fixed inset-x-0 z-[70] flex items-center justify-center bg-black/32 px-4 py-4 backdrop-blur-[6px]`}
+            style={{
+              top: "var(--vvt, 0px)",
+              height: "var(--vvh, 100dvh)",
+            }}
           >
-            <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-4 py-3.5">
-              <span className="text-[15.5px] font-semibold tracking-tight text-foreground">
-                {label}
-              </span>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="cursor-pointer rounded-full px-2.5 py-1 text-[13.5px] font-medium text-foreground/65 transition-colors hover:bg-foreground/8 hover:text-foreground active:scale-95"
-              >
-                Close
-              </button>
-            </div>
-
             <div
-              role="listbox"
-              aria-label={label}
-              className="composer-scroll flex-1 overflow-y-auto p-2"
+              onClick={(e) => e.stopPropagation()}
+              className={`liquid-glass-strong ${
+                closing ? "edit-modal-exit" : "edit-modal-enter"
+              } flex max-h-[min(74%,460px)] w-full max-w-[400px] flex-col overflow-hidden rounded-[26px] text-foreground`}
             >
-              <div className="flex flex-col gap-0.5">
-                {options.map((opt) => {
-                  const isSelected = opt.value === value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-[14px] transition-colors duration-150 active:scale-[0.99] ${
-                        isSelected
-                          ? "bg-foreground/10 font-semibold text-foreground"
-                          : "font-medium text-foreground/85 hover:bg-foreground/6 hover:text-foreground"
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1 leading-snug">
-                        {opt.label}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        {opt.badge && (
-                          <span className="liquid-glass-chip rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground/75">
-                            {opt.badge}
-                          </span>
-                        )}
-                        {isSelected && (
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.4"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="text-foreground"
-                            aria-hidden="true"
-                          >
-                            <path d="M20 6 9 17l-5-5" />
-                          </svg>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="flex shrink-0 items-center justify-between border-b border-border-subtle px-4 py-3.5">
+                <span className="text-[15.5px] font-semibold tracking-tight text-foreground">
+                  {label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="cursor-pointer rounded-full px-2.5 py-1 text-[13.5px] font-medium text-foreground/65 transition-colors hover:bg-foreground/8 hover:text-foreground active:scale-95"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div
+                role="listbox"
+                aria-label={label}
+                className="composer-scroll flex-1 overflow-y-auto p-2"
+              >
+                <div className="flex flex-col gap-0.5">
+                  {options.map((opt) => {
+                    const isSelected = opt.value === value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onChange(opt.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-[14px] transition-colors duration-150 active:scale-[0.99] ${
+                          isSelected
+                            ? "bg-foreground/10 font-semibold text-foreground"
+                            : "font-medium text-foreground/85 hover:bg-foreground/6 hover:text-foreground"
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 leading-snug">
+                          {opt.label}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          {opt.badge && (
+                            <span className="liquid-glass-chip rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground/75">
+                              {opt.badge}
+                            </span>
+                          )}
+                          {isSelected && (
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              className="text-foreground"
+                              aria-hidden="true"
+                            >
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

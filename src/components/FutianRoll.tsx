@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
-import AuthPage from "@/components/AuthPage";
+import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import {
   loadCurrentUser,
   loadStoredAccounts,
@@ -612,7 +612,7 @@ export default function FutianRoll() {
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [authMode, setAuthMode] = useState<AuthViewMode>("login");
   const [secCurrentPass, setSecCurrentPass] = useState("");
   const [secNewPass, setSecNewPass] = useState("");
   const [secConfirmPass, setSecConfirmPass] = useState("");
@@ -1765,19 +1765,43 @@ export default function FutianRoll() {
     }
   }, []);
 
-  const handleOpenAuth = useCallback((mode: "login" | "signup") => {
+  const handleOpenAuth = useCallback((mode: AuthViewMode) => {
     setAuthMode(mode);
     setAuthOpen(true);
+    try {
+      window.sessionStorage.setItem("futian-auth-view", mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleAuthModeChange = useCallback((mode: AuthViewMode) => {
+    setAuthMode(mode);
+    try {
+      window.sessionStorage.setItem("futian-auth-view", mode);
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const handleCloseAuth = useCallback(() => {
     setAuthOpen(false);
+    try {
+      window.sessionStorage.removeItem("futian-auth-view");
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const handleAuthSuccess = useCallback(
     (user: FutianUser) => {
       setCurrentUser(user);
       setAuthOpen(false);
+      try {
+        window.sessionStorage.removeItem("futian-auth-view");
+      } catch {
+        // ignore storage errors
+      }
       closeMenu();
     },
     [closeMenu]
@@ -2197,7 +2221,19 @@ export default function FutianRoll() {
 
   useEffect(() => {
     let hasActiveChat = false;
+    let hasSavedAuthView = false;
     try {
+      const savedAuthView = window.sessionStorage.getItem("futian-auth-view");
+      if (
+        savedAuthView === "login" ||
+        savedAuthView === "signup" ||
+        savedAuthView === "forgot"
+      ) {
+        setAuthMode(savedAuthView);
+        setAuthOpen(true);
+        hasSavedAuthView = true;
+      }
+
       const rawSessions = window.sessionStorage.getItem("futian-sessions");
       const savedActiveId = window.sessionStorage.getItem("futian-active-chat");
       if (rawSessions) {
@@ -2220,8 +2256,8 @@ export default function FutianRoll() {
     }
     sessionsHydratedRef.current = true;
 
-    if (hasActiveChat) {
-      // Skip the rolling welcome screen completely when resuming an active chat
+    if (hasActiveChat || hasSavedAuthView) {
+      // Skip the rolling welcome screen completely when resuming an active chat or Login/Sign Up page
       clearScheduled();
       applyFrame(TOTAL_ANIM_STEPS);
       scheduleMaskTracking(250);
@@ -4905,6 +4941,7 @@ export default function FutianRoll() {
         <AuthPage
           initialMode={authMode}
           closing={authPresence.closing}
+          onModeChange={handleAuthModeChange}
           onClose={handleCloseAuth}
           onAuthSuccess={handleAuthSuccess}
         />
