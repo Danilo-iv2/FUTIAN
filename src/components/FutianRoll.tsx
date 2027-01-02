@@ -3413,11 +3413,13 @@ export default function FutianRoll() {
                   Sponsored
                 </span>
                 {activeSidebarAd.imageUrl && (
-                  <img
-                    src={activeSidebarAd.imageUrl}
-                    alt={activeSidebarAd.title}
-                    className="mt-2 h-24 w-full rounded-[12px] object-cover"
-                  />
+                  <div className="mt-2 overflow-hidden rounded-[12px] border border-border-subtle bg-foreground/[0.04]">
+                    <img
+                      src={activeSidebarAd.imageUrl}
+                      alt={activeSidebarAd.title}
+                      className="max-h-[160px] w-full object-contain"
+                    />
+                  </div>
                 )}
                 <p className="mt-2 pr-5 text-[13px] font-semibold leading-snug text-foreground">
                   {activeSidebarAd.title}
@@ -6688,11 +6690,11 @@ export default function FutianRoll() {
 
             <div className="composer-scroll mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
               {activeUrgentUpdate.imageUrl && (
-                <div className="mb-3 overflow-hidden rounded-[18px] border border-border-subtle">
+                <div className="mb-3 overflow-hidden rounded-[18px] border border-border-subtle bg-foreground/[0.04]">
                   <img
                     src={activeUrgentUpdate.imageUrl}
                     alt={activeUrgentUpdate.title}
-                    className="max-h-[240px] w-full object-cover"
+                    className="max-h-[260px] w-full object-contain"
                   />
                 </div>
               )}
@@ -6830,11 +6832,11 @@ export default function FutianRoll() {
             </div>
 
             {activeWelcomeAd.imageUrl && (
-              <div className="mt-3 overflow-hidden rounded-[18px] border border-border-subtle">
+              <div className="mt-3 overflow-hidden rounded-[18px] border border-border-subtle bg-foreground/[0.04]">
                 <img
                   src={activeWelcomeAd.imageUrl}
                   alt={activeWelcomeAd.title}
-                  className="max-h-[260px] w-full object-cover"
+                  className="max-h-[260px] w-full object-contain"
                 />
               </div>
             )}

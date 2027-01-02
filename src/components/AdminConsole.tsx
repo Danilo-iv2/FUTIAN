@@ -3854,11 +3854,13 @@ export default function AdminConsole() {
                   By {selectedAd.sponsor_name} ({selectedAd.advertiser_email}) · ₦{(selectedAd.amount_kobo / 100).toLocaleString()}
                 </p>
                 {selectedAd.image_url && (
-                  <img
-                    src={selectedAd.image_url}
-                    alt={selectedAd.title}
-                    className="mt-3 max-h-[220px] w-full rounded-[16px] object-cover"
-                  />
+                  <div className="mt-3 overflow-hidden rounded-[16px] border border-border-subtle bg-foreground/[0.04]">
+                    <img
+                      src={selectedAd.image_url}
+                      alt={selectedAd.title}
+                      className="max-h-[240px] w-full object-contain"
+                    />
+                  </div>
                 )}
                 {selectedAd.body && (
                   <p className="mt-3 text-[13.5px] leading-relaxed text-foreground/75">
@@ -4102,11 +4104,13 @@ export default function AdminConsole() {
               <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
                 <div className="space-y-3.5 pb-1">
                 {editingUpd.image_url && (
-                  <img
-                    src={editingUpd.image_url}
-                    alt={editingUpd.title}
-                    className="max-h-[200px] w-full rounded-[16px] object-cover"
-                  />
+                  <div className="overflow-hidden rounded-[16px] border border-border-subtle bg-foreground/[0.04]">
+                    <img
+                      src={editingUpd.image_url}
+                      alt={editingUpd.title}
+                      className="max-h-[240px] w-full object-contain"
+                    />
+                  </div>
                 )}
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-foreground/65">Title</label>
@@ -4255,9 +4259,9 @@ export default function AdminConsole() {
             <form
               onSubmit={handleCreateDirectAd}
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+              className="liquid-glass-strong edit-modal-enter flex h-[88dvh] max-h-[760px] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
             >
-              <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
+              <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border-subtle pb-3">
                 <div>
                   <h3 className="text-[17px] font-bold">Create Direct Ad</h3>
                   <p className="text-[12px] text-foreground/55">
@@ -4467,11 +4471,13 @@ export default function AdminConsole() {
                           </span>
                         </div>
                         {newAdImagePreviewUrl && (
-                          <img
-                            src={newAdImagePreviewUrl}
-                            alt="Ad preview"
-                            className="mt-2 h-24 w-full rounded-[12px] object-cover"
-                          />
+                          <div className="mt-2 overflow-hidden rounded-[12px] border border-border-subtle bg-foreground/[0.04]">
+                            <img
+                              src={newAdImagePreviewUrl}
+                              alt="Ad preview"
+                              className="max-h-[160px] w-full object-contain"
+                            />
+                          </div>
                         )}
                         <p className="mt-2 text-[13px] font-semibold leading-snug text-foreground">
                           {newAdTitle.trim() || "Your ad headline appears here"}
@@ -4499,11 +4505,11 @@ export default function AdminConsole() {
                           </span>
                         </div>
                         {newAdImagePreviewUrl && (
-                          <div className="mt-2.5 overflow-hidden rounded-[16px] border border-border-subtle">
+                          <div className="mt-2.5 overflow-hidden rounded-[16px] border border-border-subtle bg-foreground/[0.04]">
                             <img
                               src={newAdImagePreviewUrl}
                               alt="Ad preview"
-                              className="max-h-[190px] w-full object-cover"
+                              className="max-h-[220px] w-full object-contain"
                             />
                           </div>
                         )}
@@ -4530,7 +4536,7 @@ export default function AdminConsole() {
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
+              <div className="mt-4 flex shrink-0 items-center gap-2 border-t border-border-subtle pt-3">
                 <button
                   type="submit"
                   disabled={creatingAd}
