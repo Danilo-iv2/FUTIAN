@@ -335,27 +335,64 @@ export default function ContributorHub() {
     }
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    setChecking(true);
-    try {
-      const u = await fetchCurrentSupabaseUser();
-      // Keep Admin Console session isolated so Admin never auto-logs into Contributor Hub
-      if (!u || u.role === "admin") {
-        setUser(null);
-        return;
+  const refreshProfile = useCallback(
+    async (silent = false) => {
+      if (!silent) setChecking(true);
+      try {
+        const u = await fetchCurrentSupabaseUser();
+        // Keep Admin Console session isolated so Admin never auto-logs into Contributor Hub
+        if (!u || u.role === "admin") {
+          setUser(null);
+          return;
+        }
+        setUser(u);
+        if (u.role === "contributor" && u.contributorStatus === "approved") {
+          await loadMyContributions(u.id);
+        }
+      } finally {
+        if (!silent) setChecking(false);
       }
-      setUser(u);
-      if (u.role === "contributor" && u.contributorStatus === "approved") {
-        await loadMyContributions(u.id);
-      }
-    } finally {
-      setChecking(false);
-    }
-  }, [loadMyContributions]);
+    },
+    [loadMyContributions]
+  );
 
   useEffect(() => {
     void refreshProfile();
   }, [refreshProfile]);
+
+  // Live sync: if Admin disables or re-enables this contributor account, update immediately
+  useEffect(() => {
+    if (!user?.id) return;
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    const channel = sb
+      .channel(`hub-profile-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${user.id}`,
+        },
+        () => {
+          void refreshProfile(true);
+        }
+      )
+      .subscribe();
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshProfile(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      void sb.removeChannel(channel);
+    };
+  }, [user?.id, refreshProfile]);
 
   const isApprovedContributor = Boolean(
     user &&
@@ -1434,7 +1471,7 @@ export default function ContributorHub() {
               : status === "rejected"
                 ? "Application Not Approved"
                 : status === "suspended"
-                  ? "Contributor Access Suspended"
+                  ? "Contributor Account Disabled"
                   : "Request Contributor Access"}
           </h1>
           <p className="mt-2 text-[13.5px] leading-relaxed text-foreground/65">
@@ -1443,7 +1480,7 @@ export default function ContributorHub() {
               : status === "rejected"
                 ? "Your contributor request was declined by the Admin. Contact hellofutian@gmail.com if you believe this was a mistake."
                 : status === "suspended"
-                  ? "Your contributor access is currently suspended. Contact hellofutian@gmail.com for assistance."
+                  ? "Your FUTIAN Contributor account has been disabled by the Admin. You cannot upload materials, post updates, or edit AI Knowledge until it is re-enabled. Contact hellofutian@gmail.com for assistance."
                   : `Signed in as ${getUserFullName(user)} (${user.email}). Submit a contributor request for Admin approval.`}
           </p>
 

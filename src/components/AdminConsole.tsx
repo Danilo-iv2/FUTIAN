@@ -782,27 +782,47 @@ export default function AdminConsole() {
     showToast("User deleted.");
   };
 
-  // Contributor Actions
+  // Contributor Actions (Approve / Enable / Disable / Reject)
   const handleContributorDecision = async (
     target: FutianUser,
     status: "approved" | "rejected" | "suspended"
   ) => {
+    const wasDisabled = target.contributorStatus === "suspended";
+    const toastMsg =
+      status === "suspended"
+        ? "Contributor account disabled."
+        : status === "approved"
+          ? wasDisabled
+            ? "Contributor account enabled."
+            : "Contributor approved."
+          : "Contributor application rejected.";
+
     await handleUpdateUser(
       target,
       {
         role: status === "approved" ? "contributor" : "student",
         contributor_status: status,
       },
-      `Contributor ${status}.`
+      toastMsg
     );
+
+    const firstName = getUserFirstName(target) || target.surname;
     const subject =
       status === "approved"
-        ? "Your FUTIAN Contributor access is approved"
-        : `Update on your FUTIAN Contributor status (${status})`;
+        ? wasDisabled
+          ? "Your FUTIAN Contributor account has been re-enabled"
+          : "Your FUTIAN Contributor access is approved"
+        : status === "suspended"
+          ? "Your FUTIAN Contributor account has been disabled"
+          : "Update on your FUTIAN Contributor application";
     const body =
       status === "approved"
-        ? `Hi ${getUserFirstName(target) || target.surname},\n\nYour FUTIAN Contributor application has been approved! Anything you upload to Library or post in Updates will publish automatically.\n\nThank you for helping FUTIA students.`
-        : `Hi ${getUserFirstName(target) || target.surname},\n\nYour FUTIAN Contributor status has been updated to: ${status}. Reach out to hellofutian@gmail.com if you have questions.`;
+        ? wasDisabled
+          ? `Hi ${firstName},\n\nYour FUTIAN Contributor account has been re-enabled. You can now sign back into the Contributor Hub to upload Library materials, post Updates, and contribute AI Knowledge.\n\nThank you for helping FUTIA students.`
+          : `Hi ${firstName},\n\nYour FUTIAN Contributor application has been approved! Anything you upload to Library or post in Updates will publish automatically.\n\nThank you for helping FUTIA students.`
+        : status === "suspended"
+          ? `Hi ${firstName},\n\nYour FUTIAN Contributor account has been disabled by the Admin. Reach out to hellofutian@gmail.com if you have questions.`
+          : `Hi ${firstName},\n\nYour FUTIAN Contributor application was not approved. Reach out to hellofutian@gmail.com if you have questions.`;
     void sendAdminNotificationEmail(target.email, getUserFullName(target), subject, body);
   };
 
@@ -2454,22 +2474,28 @@ export default function AdminConsole() {
           <div className="flex flex-col gap-4">
             <div className="liquid-glass flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4">
               <div className="flex flex-wrap items-center gap-1.5">
-                {(["all", "pending", "approved", "rejected", "suspended"] as const).map(
-                  (st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setContribFilter(st)}
-                      className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize active:scale-95 ${
-                        contribFilter === st
-                          ? "bg-foreground text-background"
-                          : "liquid-glass-chip text-foreground/75"
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  )
-                )}
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "pending", label: "Pending" },
+                    { id: "approved", label: "Active" },
+                    { id: "suspended", label: "Disabled" },
+                    { id: "rejected", label: "Rejected" },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setContribFilter(st.id)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:scale-95 ${
+                      contribFilter === st.id
+                        ? "bg-foreground text-background"
+                        : "liquid-glass-chip text-foreground/75"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
               <button
                 type="button"
@@ -2490,26 +2516,99 @@ export default function AdminConsole() {
               </div>
             ) : (
               <div className="flex flex-col gap-2.5">
-                {filteredContributors.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedContrib(c)}
-                    className="liquid-glass flex w-full cursor-pointer items-center justify-between gap-3 rounded-[20px] px-4 py-3.5 text-left active:scale-[0.99]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-[15px] font-semibold text-foreground">
-                        {getUserFullName(c)}
-                      </p>
-                      <p className="truncate text-[12.5px] text-foreground/55">
-                        {c.email} · {c.schoolCode}/{c.departmentCode} · {c.level}L
-                      </p>
+                {filteredContributors.map((c) => {
+                  const status = c.contributorStatus || "approved";
+                  const isActive = status === "approved";
+                  const isDisabled = status === "suspended";
+                  const isPending = status === "pending";
+                  const statusLabel = isActive
+                    ? "Active"
+                    : isDisabled
+                      ? "Disabled"
+                      : isPending
+                        ? "Pending"
+                        : "Rejected";
+                  const statusBadgeClass = isActive
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : isDisabled
+                      ? "bg-red-500/15 text-red-500"
+                      : isPending
+                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                        : "liquid-glass-chip text-foreground/65";
+                  const subtitle = c.contributorCategory
+                    ? `${c.email} · ${
+                        c.contributorCategory === "staff"
+                          ? "Staff / Official"
+                          : c.contributorCategory === "student"
+                            ? "Student"
+                            : "Others"
+                      }${c.contributorNote ? ` · ${c.contributorNote}` : ""}`
+                    : `${c.email} · ${c.schoolCode}/${c.departmentCode} · ${c.level}L`;
+
+                  return (
+                    <div
+                      key={c.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedContrib(c)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedContrib(c);
+                        }
+                      }}
+                      className="liquid-glass flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-[20px] px-4 py-3.5 text-left transition-transform active:scale-[0.99]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-[15px] font-semibold text-foreground">
+                            {getUserFullName(c)}
+                          </p>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusBadgeClass}`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[12.5px] text-foreground/55">
+                          {subtitle}
+                        </p>
+                      </div>
+                      <div
+                        className="flex shrink-0 items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {isActive && (
+                          <button
+                            type="button"
+                            onClick={() => void handleContributorDecision(c, "suspended")}
+                            className="cursor-pointer whitespace-nowrap rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[12px] font-semibold text-red-500 transition-transform active:scale-95"
+                          >
+                            Disable
+                          </button>
+                        )}
+                        {isDisabled && (
+                          <button
+                            type="button"
+                            onClick={() => void handleContributorDecision(c, "approved")}
+                            className="cursor-pointer whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3.5 py-1.5 text-[12px] font-semibold text-emerald-600 transition-transform active:scale-95 dark:text-emerald-400"
+                          >
+                            Enable
+                          </button>
+                        )}
+                        {isPending && (
+                          <button
+                            type="button"
+                            onClick={() => void handleContributorDecision(c, "approved")}
+                            className="cursor-pointer whitespace-nowrap rounded-full bg-foreground px-3.5 py-1.5 text-[12px] font-semibold text-background transition-transform active:scale-95"
+                          >
+                            Approve
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <span className="liquid-glass-chip rounded-full px-3 py-1 text-[11.5px] font-semibold capitalize text-foreground/80">
-                      {c.contributorStatus || "approved"}
-                    </span>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3794,7 +3893,28 @@ export default function AdminConsole() {
               onClick={(e) => e.stopPropagation()}
               className="liquid-glass-strong edit-modal-enter w-full max-w-[460px] rounded-[28px] p-5 text-foreground"
             >
-              <h3 className="text-[18px] font-bold">{getUserFullName(selectedContrib)}</h3>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-[18px] font-bold">{getUserFullName(selectedContrib)}</h3>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${
+                    selectedContrib.contributorStatus === "approved"
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                      : selectedContrib.contributorStatus === "suspended"
+                        ? "bg-red-500/15 text-red-500"
+                        : selectedContrib.contributorStatus === "pending"
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : "liquid-glass-chip text-foreground/65"
+                  }`}
+                >
+                  {selectedContrib.contributorStatus === "approved"
+                    ? "Active"
+                    : selectedContrib.contributorStatus === "suspended"
+                      ? "Disabled"
+                      : selectedContrib.contributorStatus === "pending"
+                        ? "Pending"
+                        : "Rejected"}
+                </span>
+              </div>
               <p className="mt-0.5 text-[13px] text-foreground/60">
                 {selectedContrib.email}
                 {selectedContrib.contributorCategory
@@ -3817,27 +3937,40 @@ export default function AdminConsole() {
                 </p>
               )}
               <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleContributorDecision(selectedContrib, "approved")}
-                  className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-semibold text-background"
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleContributorDecision(selectedContrib, "rejected")}
-                  className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium"
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleContributorDecision(selectedContrib, "suspended")}
-                  className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] font-medium text-red-500"
-                >
-                  Suspend
-                </button>
+                {selectedContrib.contributorStatus === "approved" ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleContributorDecision(selectedContrib, "suspended")}
+                    className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-4 py-2 text-[13px] font-semibold text-red-500 active:scale-95"
+                  >
+                    Disable Account
+                  </button>
+                ) : selectedContrib.contributorStatus === "suspended" ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleContributorDecision(selectedContrib, "approved")}
+                    className="cursor-pointer rounded-full border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-[13px] font-semibold text-emerald-600 active:scale-95 dark:text-emerald-400"
+                  >
+                    Enable Account
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleContributorDecision(selectedContrib, "approved")}
+                    className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-semibold text-background active:scale-95"
+                  >
+                    Approve
+                  </button>
+                )}
+                {selectedContrib.contributorStatus !== "rejected" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleContributorDecision(selectedContrib, "rejected")}
+                    className="liquid-glass-chip cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium active:scale-95"
+                  >
+                    Reject
+                  </button>
+                )}
               </div>
               <button
                 type="button"
