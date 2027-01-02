@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   description:
     "Federal University of Technology Intelligent Assistant Network — AI campus assistant, study library, campus updates, and navigation.",
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "FUTIAN",
+  },
 };
 
 export const viewport: Viewport = {

@@ -442,6 +442,11 @@ export default function AdminConsole() {
     }
   }, [activeTab, tabHydrated, adminUser]);
 
+  // Dynamically set browser tab title: neutral "Sign In" when logged out, "FUTIAN Console" once authenticated
+  useEffect(() => {
+    document.title = adminUser ? "FUTIAN Console" : "Sign In";
+  }, [adminUser]);
+
   // Theme sync
   useEffect(() => {
     try {
