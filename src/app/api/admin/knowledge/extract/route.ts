@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { extractText } from "unpdf";
+import mammoth from "mammoth";
 import { getSupabaseServerClient } from "@/lib/supabase";
+
+const MAX_FILES = 10;
 
 export async function POST(req: Request) {
   try {
@@ -39,100 +42,133 @@ export async function POST(req: Request) {
     }
 
     const form = await req.formData();
-    const mode = String(form.get("mode") || "text") as "qa" | "text" | "pdf" | "image";
     const title = String(form.get("title") || "").trim();
-    const question = String(form.get("question") || "").trim();
-    const answer = String(form.get("answer") || "").trim();
-    const rawText = String(form.get("rawText") || "").trim();
+    const textInput = String(form.get("text") || "").trim();
     const existingContent = String(form.get("existingContent") || "").trim();
-    const file = form.get("file");
 
-    const baseInstruction = existingContent
+    const uploadedFiles = form
+      .getAll("files")
+      .filter((entry): entry is File => entry instanceof File && entry.size > 0);
+
+    if (uploadedFiles.length > MAX_FILES) {
+      return NextResponse.json(
+        { error: `You can attach a maximum of ${MAX_FILES} files at once.` },
+        { status: 400 }
+      );
+    }
+
+    if (!textInput && uploadedFiles.length === 0) {
+      return NextResponse.json(
+        { error: "Type some information or attach at least one PDF, document, or image." },
+        { status: 400 }
+      );
+    }
+
+    const contentParts: Array<
+      | { type: "text"; text: string }
+      | { type: "image_url"; image_url: { url: string; detail: "high" } }
+    > = [];
+
+    if (textInput) {
+      contentParts.push({
+        type: "text",
+        text: `Admin Text / Notes:\n${textInput}`,
+      });
+    }
+
+    let hasPdfOrDoc = false;
+    let hasImage = false;
+
+    for (const file of uploadedFiles) {
+      const lowerName = file.name.toLowerCase();
+      const mime = (file.type || "").toLowerCase();
+
+      if (mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/.test(lowerName)) {
+        // Send original UNCOMPRESSED image directly to Grok Vision
+        hasImage = true;
+        const buf = Buffer.from(await file.arrayBuffer());
+        const safeMime = mime.startsWith("image/") ? mime : "image/jpeg";
+        const dataUrl = `data:${safeMime};base64,${buf.toString("base64")}`;
+        contentParts.push({
+          type: "text",
+          text: `Attached original image (${file.name}) — read every word, date, figure, table, and detail accurately:`,
+        });
+        contentParts.push({
+          type: "image_url",
+          image_url: { url: dataUrl, detail: "high" },
+        });
+      } else if (lowerName.endsWith(".pdf") || mime === "application/pdf") {
+        hasPdfOrDoc = true;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const extracted = await extractText(bytes, { mergePages: true });
+        const pdfText = String(extracted.text ?? "").trim();
+        if (pdfText) {
+          contentParts.push({
+            type: "text",
+            text: `Extracted PDF (${file.name}):\n${pdfText.slice(0, 35000)}`,
+          });
+        } else {
+          contentParts.push({
+            type: "text",
+            text: `Note: PDF "${file.name}" contained no selectable text (likely scanned images).`,
+          });
+        }
+      } else if (
+        lowerName.endsWith(".docx") ||
+        mime ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ) {
+        hasPdfOrDoc = true;
+        const buf = Buffer.from(await file.arrayBuffer());
+        const res = await mammoth.extractRawText({ buffer: buf });
+        const docText = (res.value || "").trim();
+        if (docText) {
+          contentParts.push({
+            type: "text",
+            text: `Extracted Document (${file.name}):\n${docText.slice(0, 35000)}`,
+          });
+        }
+      } else if (
+        lowerName.endsWith(".txt") ||
+        lowerName.endsWith(".md") ||
+        lowerName.endsWith(".csv") ||
+        mime.startsWith("text/")
+      ) {
+        hasPdfOrDoc = true;
+        const raw = (await file.text()).trim();
+        if (raw) {
+          contentParts.push({
+            type: "text",
+            text: `Attached Text File (${file.name}):\n${raw.slice(0, 35000)}`,
+          });
+        }
+      } else {
+        return NextResponse.json(
+          {
+            error: `Unsupported file "${file.name}". Only PDF, DOCX/TXT documents, and Images are allowed (no video or audio).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const detectedSourceType: "qa" | "text" | "pdf" | "image" = hasPdfOrDoc
+      ? "pdf"
+      : hasImage
+        ? "image"
+        : textInput.includes("?")
+          ? "qa"
+          : "text";
+
+    const systemInstruction = existingContent
       ? `You are the FUTIAN Knowledge Curator. You are UPDATING an existing AI Knowledge entry titled "${title || "Untitled"}".
 Existing training data:
 """
 ${existingContent}
 """
 
-Merge the NEW information below into the existing training data. Keep accurate existing facts, update any outdated facts with the new information, remove duplicates, and output clean, well-structured, concise plain-text training facts (bullet points and/or Q&A pairs) that an AI assistant can reliably quote when answering FUTIA students. Output ONLY the final structured training data — no intro or closing remarks.`
-      : `You are the FUTIAN Knowledge Curator. Convert the provided campus/academic information titled "${title || "Untitled"}" into clean, well-structured, factual plain-text training data (clear bullet points and/or Q&A pairs) so the FUTIAN AI assistant can answer student questions accurately. Preserve every exact date, name, code, fee, venue, rule, and detail without inventing anything. Output ONLY the structured training data — no intro or closing remarks.`;
-
-    let userMessagesContent:
-      | string
-      | Array<
-          | { type: "text"; text: string }
-          | { type: "image_url"; image_url: { url: string; detail: "high" } }
-        >;
-
-    if (mode === "qa") {
-      if (!question || !answer) {
-        return NextResponse.json(
-          { error: "Please enter both a Question and an Answer." },
-          { status: 400 }
-        );
-      }
-      userMessagesContent = `New Q&A Entry:\nQuestion: ${question}\nAnswer: ${answer}`;
-    } else if (mode === "text") {
-      if (!rawText) {
-        return NextResponse.json(
-          { error: "Please enter the information text." },
-          { status: 400 }
-        );
-      }
-      userMessagesContent = `New Information:\n${rawText}`;
-    } else if (mode === "pdf") {
-      if (!(file instanceof File)) {
-        return NextResponse.json(
-          { error: "Please attach a PDF file." },
-          { status: 400 }
-        );
-      }
-      if (
-        !file.name.toLowerCase().endsWith(".pdf") &&
-        file.type !== "application/pdf"
-      ) {
-        return NextResponse.json(
-          { error: "Only PDF files are accepted in PDF mode." },
-          { status: 400 }
-        );
-      }
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const extracted = await extractText(bytes, { mergePages: true });
-      const pdfText = String(extracted.text ?? "").trim();
-
-      if (!pdfText) {
-        return NextResponse.json(
-          {
-            error:
-              "Could not extract text from this PDF (it may be a scanned image PDF). Try uploading a screenshot/image of the page in Image mode.",
-          },
-          { status: 400 }
-        );
-      }
-      userMessagesContent = `Extracted PDF Text (${file.name}):\n${pdfText.slice(0, 45000)}`;
-    } else if (mode === "image") {
-      if (!(file instanceof File) || !file.type.startsWith("image/")) {
-        return NextResponse.json(
-          { error: "Please attach an image file (original, uncompressed)." },
-          { status: 400 }
-        );
-      }
-      // Keep original uncompressed image bytes so Grok Vision reads every tiny detail sharply
-      const buf = Buffer.from(await file.arrayBuffer());
-      const dataUrl = `data:${file.type};base64,${buf.toString("base64")}`;
-      userMessagesContent = [
-        {
-          type: "text",
-          text: "Read every word, date, number, table, heading, and detail in this original image carefully and convert it into clean, structured training data.",
-        },
-        {
-          type: "image_url",
-          image_url: { url: dataUrl, detail: "high" },
-        },
-      ];
-    } else {
-      return NextResponse.json({ error: "Invalid mode." }, { status: 400 });
-    }
+Merge ALL the new text, PDF/document extracts, and image details below into the existing training data. Keep accurate existing facts, update outdated facts with the new info, remove duplicates, and output clean, well-structured plain-text training facts (clear bullet points and/or Q&A pairs) that FUTIAN AI can reliably use to answer student questions. Preserve every exact date, name, fee, venue, code, and rule. Output ONLY the final structured training data — no intro or closing remarks.`
+      : `You are the FUTIAN Knowledge Curator. Read ALL provided text, PDF/document extracts, and original images for the entry titled "${title || "Untitled"}" and produce clean, well-structured, factual plain-text training data (clear bullet points and/or Q&A pairs) so FUTIAN AI can accurately understand and draft natural answers for FUTIA students. Preserve every exact date, name, fee, venue, code, and rule without inventing anything. Output ONLY the structured training data — no intro or closing remarks.`;
 
     const baseUrl = (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(
       /\/$/,
@@ -149,8 +185,8 @@ Merge the NEW information below into the existing training data. Keep accurate e
       body: JSON.stringify({
         model,
         messages: [
-          { role: "system", content: baseInstruction },
-          { role: "user", content: userMessagesContent },
+          { role: "system", content: systemInstruction },
+          { role: "user", content: contentParts },
         ],
         temperature: 0.2,
         stream: false,
@@ -161,7 +197,7 @@ Merge the NEW information below into the existing training data. Keep accurate e
       const errBody = await upstream.text().catch(() => "");
       console.error("xAI knowledge extract error:", upstream.status, errBody);
       return NextResponse.json(
-        { error: "Grok AI could not process this input right now. Please try again." },
+        { error: "Grok AI could not process these inputs right now. Please try again." },
         { status: 502 }
       );
     }
@@ -199,7 +235,10 @@ Merge the NEW information below into the existing training data. Keep accurate e
       });
     }
 
-    return NextResponse.json({ structuredContent });
+    return NextResponse.json({
+      structuredContent,
+      sourceType: detectedSourceType,
+    });
   } catch (err) {
     console.error("knowledge/extract error:", err);
     return NextResponse.json(

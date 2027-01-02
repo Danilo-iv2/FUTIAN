@@ -14,8 +14,6 @@ export interface KnowledgeRow {
   updated_at: string;
 }
 
-type InputMode = "qa" | "text" | "pdf" | "image";
-
 interface AdminKnowledgePanelProps {
   adminUserId: string;
   items: KnowledgeRow[];
@@ -23,12 +21,9 @@ interface AdminKnowledgePanelProps {
   onToast: (msg: string) => void;
 }
 
-const MODE_LABELS: { id: InputMode; label: string }[] = [
-  { id: "qa", label: "Q & A" },
-  { id: "text", label: "Text" },
-  { id: "pdf", label: "PDF" },
-  { id: "image", label: "Image" },
-];
+const MAX_FILES = 10;
+const ACCEPTED_FILES =
+  ".pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*";
 
 export default function AdminKnowledgePanel({
   adminUserId,
@@ -36,15 +31,13 @@ export default function AdminKnowledgePanel({
   onItemsChange,
   onToast,
 }: AdminKnowledgePanelProps) {
-  // Create new entry state
+  // Unified chat-style composer state
   const [title, setTitle] = useState("");
-  const [mode, setMode] = useState<InputMode>("qa");
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [rawText, setRawText] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [composerText, setComposerText] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [extracting, setExtracting] = useState(false);
   const [draftContent, setDraftContent] = useState<string | null>(null);
+  const [draftSourceType, setDraftSourceType] = useState<KnowledgeRow["source_type"]>("text");
   const [savingNew, setSavingNew] = useState(false);
 
   // Search & Edit modal state
@@ -53,11 +46,8 @@ export default function AdminKnowledgePanel({
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
   const [mergeOpen, setMergeOpen] = useState(false);
-  const [mergeMode, setMergeMode] = useState<InputMode>("text");
-  const [mergeQuestion, setMergeQuestion] = useState("");
-  const [mergeAnswer, setMergeAnswer] = useState("");
   const [mergeText, setMergeText] = useState("");
-  const [mergeFile, setMergeFile] = useState<File | null>(null);
+  const [mergeFiles, setMergeFiles] = useState<File[]>([]);
   const [merging, setMerging] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -88,15 +78,36 @@ export default function AdminKnowledgePanel({
     );
   }, [items, search]);
 
+  const addFilesWithCap = (
+    incoming: File[],
+    current: File[],
+    setter: (next: File[]) => void
+  ) => {
+    const valid = incoming.filter((f) => {
+      const m = (f.type || "").toLowerCase();
+      if (m.startsWith("video/") || m.startsWith("audio/")) {
+        onToast(`Skipped "${f.name}" — video & audio are not supported in AI Knowledge.`);
+        return false;
+      }
+      return true;
+    });
+    const remaining = MAX_FILES - current.length;
+    if (remaining <= 0) {
+      onToast(`Maximum of ${MAX_FILES} files allowed.`);
+      return;
+    }
+    if (valid.length > remaining) {
+      onToast(`Only ${MAX_FILES} files max — added the first ${remaining}.`);
+    }
+    setter([...current, ...valid.slice(0, remaining)]);
+  };
+
   const callExtractApi = async (params: {
-    mode: InputMode;
     title: string;
-    question?: string;
-    answer?: string;
-    rawText?: string;
-    file?: File | null;
+    text: string;
+    files: File[];
     existingContent?: string;
-  }): Promise<string | null> => {
+  }): Promise<{ structuredContent: string; sourceType: KnowledgeRow["source_type"] } | null> => {
     const sb = getSupabaseBrowserClient();
     const sess = sb ? await sb.auth.getSession() : null;
     const token = sess?.data?.session?.access_token;
@@ -106,13 +117,12 @@ export default function AdminKnowledgePanel({
     }
 
     const fd = new FormData();
-    fd.append("mode", params.mode);
     fd.append("title", params.title);
-    if (params.question) fd.append("question", params.question);
-    if (params.answer) fd.append("answer", params.answer);
-    if (params.rawText) fd.append("rawText", params.rawText);
+    if (params.text.trim()) fd.append("text", params.text.trim());
     if (params.existingContent) fd.append("existingContent", params.existingContent);
-    if (params.file) fd.append("file", params.file); // Original uncompressed file
+    for (const f of params.files) {
+      fd.append("files", f); // Original uncompressed files
+    }
 
     const res = await fetch("/api/admin/knowledge/extract", {
       method: "POST",
@@ -121,13 +131,17 @@ export default function AdminKnowledgePanel({
     });
     const data = (await res.json().catch(() => ({}))) as {
       structuredContent?: string;
+      sourceType?: KnowledgeRow["source_type"];
       error?: string;
     };
     if (!res.ok || !data.structuredContent) {
       onToast(data.error || "Could not extract training data.");
       return null;
     }
-    return data.structuredContent;
+    return {
+      structuredContent: data.structuredContent,
+      sourceType: data.sourceType || "text",
+    };
   };
 
   const handleGenerateNewDraft = async (e: React.FormEvent) => {
@@ -137,19 +151,21 @@ export default function AdminKnowledgePanel({
       onToast("Please enter a title first.");
       return;
     }
+    if (!composerText.trim() && attachedFiles.length === 0) {
+      onToast("Type information or attach PDF, DOCX, or Image files.");
+      return;
+    }
     setExtracting(true);
     try {
       const result = await callExtractApi({
-        mode,
         title: title.trim(),
-        question,
-        answer,
-        rawText,
-        file,
+        text: composerText,
+        files: attachedFiles,
       });
       if (result) {
-        setDraftContent(result);
-        onToast("Training data generated — review and confirm to save.");
+        setDraftContent(result.structuredContent);
+        setDraftSourceType(result.sourceType);
+        onToast("Training data ready — review and confirm to save.");
       }
     } finally {
       setExtracting(false);
@@ -166,7 +182,7 @@ export default function AdminKnowledgePanel({
         .from("ai_knowledge")
         .insert({
           title: title.trim(),
-          source_type: mode,
+          source_type: draftSourceType,
           structured_content: draftContent.trim(),
           enabled: true,
           created_by: adminUserId,
@@ -179,12 +195,10 @@ export default function AdminKnowledgePanel({
       }
       onItemsChange([data as KnowledgeRow, ...items]);
       setTitle("");
-      setQuestion("");
-      setAnswer("");
-      setRawText("");
-      setFile(null);
+      setComposerText("");
+      setAttachedFiles([]);
       setDraftContent(null);
-      onToast("Saved to AI Knowledge! Grok can now use this immediately.");
+      onToast("Saved to AI Knowledge! Grok can now answer from this.");
     } finally {
       setSavingNew(false);
     }
@@ -195,34 +209,30 @@ export default function AdminKnowledgePanel({
     setEditTitle(row.title);
     setEditContent(row.structured_content);
     setMergeOpen(false);
-    setMergeMode("text");
-    setMergeQuestion("");
-    setMergeAnswer("");
     setMergeText("");
-    setMergeFile(null);
+    setMergeFiles([]);
     setConfirmDelete(false);
   };
 
   const handleAiMergeUpdate = async () => {
     if (!selected || merging) return;
+    if (!mergeText.trim() && mergeFiles.length === 0) {
+      onToast("Type fresh info or attach files to merge.");
+      return;
+    }
     setMerging(true);
     try {
       const merged = await callExtractApi({
-        mode: mergeMode,
         title: editTitle.trim() || selected.title,
-        question: mergeQuestion,
-        answer: mergeAnswer,
-        rawText: mergeText,
-        file: mergeFile,
+        text: mergeText,
+        files: mergeFiles,
         existingContent: editContent,
       });
       if (merged) {
-        setEditContent(merged);
+        setEditContent(merged.structuredContent);
         setMergeOpen(false);
-        setMergeQuestion("");
-        setMergeAnswer("");
         setMergeText("");
-        setMergeFile(null);
+        setMergeFiles([]);
         onToast("AI updated the draft — review and tap Confirm & Save.");
       }
     } finally {
@@ -296,15 +306,15 @@ export default function AdminKnowledgePanel({
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      {/* Left: Add & Process Training Data */}
+      {/* Left: Unified Chat-Style AI Training Composer */}
       <form
         onSubmit={handleGenerateNewDraft}
         className="liquid-glass-strong flex flex-col gap-3.5 rounded-[26px] p-5"
       >
         <div>
-          <h2 className="text-[17px] font-bold">Add AI Knowledge</h2>
+          <h2 className="text-[17px] font-bold">Train FUTIAN AI</h2>
           <p className="text-[12.5px] text-foreground/55">
-            Feed Q&amp;A, text, PDFs, or original uncompressed images to Grok 4.2.
+            Type Q&amp;A or info and attach up to {MAX_FILES} PDFs, docs, or original images together.
           </p>
         </div>
 
@@ -313,120 +323,96 @@ export default function AdminKnowledgePanel({
           required
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Knowledge title (e.g. FUTIA Hostel Rules, VC Info)"
+          placeholder="Title (e.g. FUTIA Academic Calendar, Hostel Rules, VC Info)"
           className={inputClass}
         />
 
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {MODE_LABELS.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                setMode(m.id);
-                setFile(null);
-              }}
-              className={`cursor-pointer rounded-full py-2 text-[12.5px] font-semibold transition-all active:scale-95 ${
-                mode === m.id
-                  ? "bg-foreground text-background"
-                  : "liquid-glass-chip text-foreground/75 hover:text-foreground"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        {/* Chat-style combined input + attachment bar */}
+        <div className="flex flex-col overflow-hidden rounded-[22px] border border-border-subtle bg-foreground/[0.03] focus-within:border-foreground/35">
+          {attachedFiles.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 border-b border-border-subtle px-3.5 py-2.5">
+              {attachedFiles.map((f, idx) => (
+                <span
+                  key={`${f.name}-${idx}`}
+                  className="liquid-glass-chip inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium text-foreground"
+                >
+                  <span className="truncate max-w-[160px]">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    aria-label={`Remove ${f.name}`}
+                    className="cursor-pointer text-foreground/55 hover:text-red-500"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
 
-        {mode === "qa" && (
-          <div className="flex flex-col gap-2.5">
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Question (e.g. Who is the Vice Chancellor of FUTIA?)"
-              className={inputClass}
-            />
-            <textarea
-              rows={4}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              placeholder="Answer"
-              className={inputClass}
-            />
-          </div>
-        )}
-
-        {mode === "text" && (
           <textarea
             rows={5}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="Paste campus info, memo text, dates, fees, rules…"
-            className={inputClass}
+            value={composerText}
+            onChange={(e) => setComposerText(e.target.value)}
+            placeholder="Type Q&A, campus facts, or instructions for attached files (optional if attaching PDF/docs/images)…"
+            className="w-full resize-none bg-transparent px-4 py-3 text-[14px] leading-relaxed text-foreground placeholder:text-foreground/40 outline-none"
           />
-        )}
 
-        {(mode === "pdf" || mode === "image") && (
-          <div className="flex flex-col gap-2">
-            <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-5 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
-              <span className="liquid-glass-chip flex h-10 w-10 items-center justify-center rounded-full text-foreground/80">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-              </span>
-              <span className="text-[13.5px] font-semibold">
-                {file
-                  ? "Change file"
-                  : mode === "pdf"
-                    ? "Tap to choose PDF file"
-                    : "Tap to choose original Image"}
-              </span>
-              <span className="text-[11.5px] text-foreground/55">
-                {mode === "pdf"
-                  ? "PDF only — AI will extract & structure the full text"
-                  : "Original image (zero compression) — Grok Vision reads every detail"}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-3 py-2.5">
+            <label className="liquid-glass-chip inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-95">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+              <span>
+                Attach PDF / Doc / Image ({attachedFiles.length}/{MAX_FILES})
               </span>
               <input
                 type="file"
-                accept={mode === "pdf" ? ".pdf,application/pdf" : "image/*"}
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                multiple
+                accept={ACCEPTED_FILES}
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  if (picked.length > 0) {
+                    addFilesWithCap(picked, attachedFiles, setAttachedFiles);
+                  }
+                  e.target.value = "";
+                }}
                 className="sr-only"
               />
             </label>
-            {file && (
-              <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
-                <span className="truncate font-medium">
-                  {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setFile(null)}
-                  className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500"
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-          </div>
-        )}
 
-        <button
-          type="submit"
-          disabled={extracting}
-          className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
-        >
-          {extracting ? "AI is extracting training data…" : "Generate Training Data"}
-        </button>
+            <button
+              type="submit"
+              disabled={extracting}
+              className="cursor-pointer rounded-full bg-foreground px-4 py-1.5 text-[13px] font-semibold text-background transition-transform active:scale-95 disabled:opacity-50"
+            >
+              {extracting ? "Processing…" : "Generate"}
+            </button>
+          </div>
+        </div>
+
+        <p className="px-1 text-[11.5px] text-foreground/50">
+          Images are sent uncompressed so Grok reads every detail sharply. Max {MAX_FILES} files (PDF, DOCX, TXT, Images — no video/audio).
+        </p>
 
         {/* Preview & Confirm Box */}
         {draftContent !== null && (
           <div className="mt-1 flex flex-col gap-2.5 rounded-[20px] border border-foreground/20 bg-foreground/[0.04] p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12.5px] font-bold text-foreground">
-                AI-Generated Training Data Preview
+                Extracted Training Data — Review &amp; Save
               </span>
               <button
                 type="button"
@@ -561,7 +547,7 @@ export default function AdminKnowledgePanel({
                       onClick={() => setMergeOpen((v) => !v)}
                       className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[11.5px] font-semibold text-foreground"
                     >
-                      {mergeOpen ? "Hide Fresh Upload" : "+ Update with Fresh Info (AI)"}
+                      {mergeOpen ? "Hide Fresh Composer" : "+ Feed Fresh Info (AI)"}
                     </button>
                   </div>
                   <textarea
@@ -572,87 +558,63 @@ export default function AdminKnowledgePanel({
                   />
                 </div>
 
-                {/* Optional AI-assisted merge with fresh text / Q&A / PDF / uncompressed image */}
+                {/* Unified Chat-Style AI-Merge Composer */}
                 {mergeOpen && (
-                  <div className="flex flex-col gap-2.5 rounded-[18px] border border-foreground/20 bg-foreground/[0.04] p-3.5">
-                    <p className="text-[12.5px] font-semibold">
-                      Feed fresh info — AI will merge &amp; update the draft above for you to confirm
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {MODE_LABELS.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setMergeMode(m.id);
-                            setMergeFile(null);
-                          }}
-                          className={`cursor-pointer rounded-full py-1.5 text-[12px] font-semibold ${
-                            mergeMode === m.id
-                              ? "bg-foreground text-background"
-                              : "liquid-glass-chip text-foreground/75"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {mergeMode === "qa" && (
-                      <>
-                        <input
-                          type="text"
-                          value={mergeQuestion}
-                          onChange={(e) => setMergeQuestion(e.target.value)}
-                          placeholder="New or updated question"
-                          className={inputClass}
-                        />
-                        <textarea
-                          rows={3}
-                          value={mergeAnswer}
-                          onChange={(e) => setMergeAnswer(e.target.value)}
-                          placeholder="New or updated answer"
-                          className={inputClass}
-                        />
-                      </>
+                  <div className="flex flex-col overflow-hidden rounded-[20px] border border-foreground/20 bg-foreground/[0.04]">
+                    {mergeFiles.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 border-b border-border-subtle px-3 py-2">
+                        {mergeFiles.map((f, idx) => (
+                          <span
+                            key={`${f.name}-${idx}`}
+                            className="liquid-glass-chip inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium"
+                          >
+                            <span className="truncate max-w-[140px]">{f.name}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMergeFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="cursor-pointer text-foreground/55 hover:text-red-500"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
                     )}
-
-                    {mergeMode === "text" && (
-                      <textarea
-                        rows={3}
-                        value={mergeText}
-                        onChange={(e) => setMergeText(e.target.value)}
-                        placeholder="Paste fresh information to merge…"
-                        className={inputClass}
-                      />
-                    )}
-
-                    {(mergeMode === "pdf" || mergeMode === "image") && (
-                      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-dashed border-foreground/25 px-3.5 py-3 text-[12.5px]">
-                        <span className="truncate font-medium">
-                          {mergeFile
-                            ? `${mergeFile.name} (${Math.max(1, Math.round(mergeFile.size / 1024))} KB)`
-                            : mergeMode === "pdf"
-                              ? "Tap to choose fresh PDF"
-                              : "Tap to choose original Image (no compression)"}
-                        </span>
+                    <textarea
+                      rows={3}
+                      value={mergeText}
+                      onChange={(e) => setMergeText(e.target.value)}
+                      placeholder="Type new info or attach up to 10 fresh PDFs/docs/images — AI will merge them into the draft above…"
+                      className="w-full resize-none bg-transparent px-3.5 py-2.5 text-[13.5px] text-foreground placeholder:text-foreground/40 outline-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-3 py-2">
+                      <label className="liquid-glass-chip inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium">
+                        <span>Attach ({mergeFiles.length}/{MAX_FILES})</span>
                         <input
                           type="file"
-                          accept={mergeMode === "pdf" ? ".pdf,application/pdf" : "image/*"}
-                          onChange={(e) => setMergeFile(e.target.files?.[0] ?? null)}
+                          multiple
+                          accept={ACCEPTED_FILES}
+                          onChange={(e) => {
+                            const picked = Array.from(e.target.files ?? []);
+                            if (picked.length > 0) {
+                              addFilesWithCap(picked, mergeFiles, setMergeFiles);
+                            }
+                            e.target.value = "";
+                          }}
                           className="sr-only"
                         />
                       </label>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={merging}
-                      onClick={() => void handleAiMergeUpdate()}
-                      className="w-full cursor-pointer rounded-full bg-foreground py-2 text-[13px] font-semibold text-background disabled:opacity-50"
-                    >
-                      {merging ? "AI is merging updates…" : "Let AI Update Draft"}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={merging}
+                        onClick={() => void handleAiMergeUpdate()}
+                        className="cursor-pointer rounded-full bg-foreground px-4 py-1.5 text-[12.5px] font-semibold text-background disabled:opacity-50"
+                      >
+                        {merging ? "Merging…" : "Let AI Update Draft"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
