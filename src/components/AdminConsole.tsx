@@ -168,6 +168,9 @@ interface StorageStatsResponse {
     };
   };
   supabase: {
+    dbSizeBytes: number;
+    dbFreeTierBytes: number;
+    authFreeTierUsers: number;
     profiles: number;
     chatSessions: number;
     chatMessages: number;
@@ -177,6 +180,10 @@ interface StorageStatsResponse {
     ads: number;
     payments: number;
     usageLogs: number;
+  };
+  brevo: {
+    todaySent: number;
+    dailyFreeLimit: number;
   };
 }
 
@@ -1443,6 +1450,76 @@ export default function AdminConsole() {
     [todayAiLogs]
   );
 
+  // Live service quota & rate-limit meters (alerts at >= 70% amber, >= 90% red)
+  const capacityMeters = useMemo(() => {
+    const r2Bytes = storageStats?.r2.totalBytes ?? 0;
+    const r2Limit = storageStats?.r2.freeTierBytes ?? 10 * 1024 * 1024 * 1024;
+    const r2Pct = Math.min(100, (r2Bytes / Math.max(1, r2Limit)) * 100);
+
+    const dbBytes = storageStats?.supabase.dbSizeBytes ?? 0;
+    const dbLimit = storageStats?.supabase.dbFreeTierBytes ?? 500 * 1024 * 1024;
+    const dbPct = Math.min(100, (dbBytes / Math.max(1, dbLimit)) * 100);
+
+    const brevoToday = storageStats?.brevo.todaySent ?? 0;
+    const brevoLimit = storageStats?.brevo.dailyFreeLimit ?? 300;
+    const brevoPct = Math.min(100, (brevoToday / Math.max(1, brevoLimit)) * 100);
+
+    const authUsers = storageStats?.supabase.profiles ?? studentUsers.length;
+    const authLimit = storageStats?.supabase.authFreeTierUsers ?? 50000;
+    const authPct = Math.min(100, (authUsers / Math.max(1, authLimit)) * 100);
+
+    const aiBudgetUsd = 10; // $10.00 soft alert threshold
+    const aiPct = Math.min(100, (totalAiSpendUsd / aiBudgetUsd) * 100);
+
+    return [
+      {
+        id: "r2",
+        name: "Cloudflare R2 Storage",
+        usedLabel: formatBytesHuman(r2Bytes),
+        limitLabel: "10 GB Free Tier",
+        pct: r2Pct,
+        hint: "Zero egress fee; $0.015/GB/mo only above 10 GB",
+      },
+      {
+        id: "supabase-db",
+        name: "Supabase Postgres Database",
+        usedLabel: formatBytesHuman(dbBytes),
+        limitLabel: "500 MB Free Tier",
+        pct: dbPct,
+        hint: "Upgrade to Supabase Pro before reaching 500 MB",
+      },
+      {
+        id: "brevo",
+        name: "Brevo Daily Email Limit",
+        usedLabel: `${brevoToday} sent today`,
+        limitLabel: `${brevoLimit} / day Free Tier`,
+        pct: brevoPct,
+        hint: "Resets daily at midnight UTC",
+      },
+      {
+        id: "auth",
+        name: "Supabase Auth Accounts",
+        usedLabel: `${authUsers.toLocaleString()} accounts`,
+        limitLabel: `${authLimit.toLocaleString()} MAU Free Tier`,
+        pct: authPct,
+        hint: "Student, contributor & admin accounts",
+      },
+      {
+        id: "xai",
+        name: "xAI Grok 4.2 Spend Alert",
+        usedLabel: `$${totalAiSpendUsd.toFixed(4)}`,
+        limitLabel: `$${aiBudgetUsd.toFixed(2)} alert cap`,
+        pct: aiPct,
+        hint: "Top up xAI credits before balance runs low",
+      },
+    ];
+  }, [storageStats, studentUsers.length, totalAiSpendUsd]);
+
+  const limitAlerts = useMemo(
+    () => capacityMeters.filter((m) => m.pct >= 70),
+    [capacityMeters]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return studentUsers.filter((u) => {
@@ -1821,6 +1898,30 @@ export default function AdminConsole() {
         {/* 1. OVERVIEW & USAGE MONITOR */}
         {activeTab === "overview" && (
           <div className="flex flex-col gap-5">
+            {/* Proactive Capacity / Rate-Limit Warning Banner (appears automatically if any service >= 70%) */}
+            {limitAlerts.length > 0 && (
+              <div className="liquid-glass-strong flex flex-col gap-2 rounded-[22px] border border-amber-500/40 bg-amber-500/10 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[14px] font-bold text-amber-600 dark:text-amber-400">
+                    Heads up — {limitAlerts.length}{" "}
+                    {limitAlerts.length === 1 ? "service is" : "services are"} approaching limit
+                  </p>
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    Action recommended
+                  </span>
+                </div>
+                <ul className="flex flex-col gap-1 text-[12.5px] text-foreground/85">
+                  {limitAlerts.map((a) => (
+                    <li key={a.id}>
+                      • <strong>{a.name}</strong> is at{" "}
+                      <strong>{a.pct.toFixed(1)}%</strong> ({a.usedLabel} / {a.limitLabel}) —{" "}
+                      {a.hint}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
               {[
                 {
@@ -2067,6 +2168,75 @@ export default function AdminConsole() {
                       Usage Logs: <strong>{storageStats?.supabase.usageLogs ?? 0}</strong>
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* Service Capacity & Rate-Limit Meters */}
+              <div className="mt-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[13.5px] font-bold text-foreground">
+                      Quota &amp; Rate-Limit Meters
+                    </p>
+                    <p className="text-[11.5px] text-foreground/55">
+                      Green &lt; 70% · Amber warning ≥ 70% · Red critical ≥ 90%
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      limitAlerts.some((a) => a.pct >= 90)
+                        ? "bg-red-500/15 text-red-500"
+                        : limitAlerts.length > 0
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    {limitAlerts.some((a) => a.pct >= 90)
+                      ? "Critical Limit Near"
+                      : limitAlerts.length > 0
+                        ? `${limitAlerts.length} Approaching Limit`
+                        : "All Systems Healthy"}
+                  </span>
+                </div>
+
+                <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {capacityMeters.map((m) => {
+                    const barColor =
+                      m.pct >= 90
+                        ? "bg-red-500"
+                        : m.pct >= 70
+                          ? "bg-amber-500"
+                          : "bg-emerald-500";
+                    const pctTextColor =
+                      m.pct >= 90
+                        ? "text-red-500"
+                        : m.pct >= 70
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-emerald-600 dark:text-emerald-400";
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex flex-col gap-1.5 rounded-[14px] border border-border-subtle bg-background/50 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                          <span className="font-semibold text-foreground">{m.name}</span>
+                          <span className={`font-mono text-[11.5px] font-bold ${pctTextColor}`}>
+                            {m.pct < 0.1 && m.pct > 0 ? "<0.1%" : `${m.pct.toFixed(1)}%`}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-foreground/10">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                            style={{ width: `${Math.max(m.pct > 0 ? 2 : 0, m.pct)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-foreground/60">
+                          <span>{m.usedLabel}</span>
+                          <span>{m.limitLabel}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

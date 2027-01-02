@@ -32,8 +32,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    const startOfTodayIso = new Date(
+      new Date().setUTCHours(0, 0, 0, 0)
+    ).toISOString();
+
     const [
       r2Stats,
+      dbSizeRes,
+      brevoTodayCount,
       profilesCount,
       chatSessionsCount,
       chatMessagesCount,
@@ -45,6 +51,12 @@ export async function GET(req: NextRequest) {
       usageCount,
     ] = await Promise.all([
       getR2BucketUsageStats(),
+      sb.rpc("futian_get_db_size_bytes"),
+      sb
+        .from("usage_logs")
+        .select("*", { count: "exact", head: true })
+        .eq("service", "brevo_email")
+        .gte("created_at", startOfTodayIso),
       sb.from("profiles").select("*", { count: "exact", head: true }),
       sb.from("chat_sessions").select("*", { count: "exact", head: true }),
       sb.from("chat_messages").select("*", { count: "exact", head: true }),
@@ -59,6 +71,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       r2: r2Stats,
       supabase: {
+        dbSizeBytes: Number(dbSizeRes.data ?? 0),
+        dbFreeTierBytes: 500 * 1024 * 1024, // 500 MB Supabase Free Tier
+        authFreeTierUsers: 50000, // 50,000 MAU Free Tier
         profiles: profilesCount.count ?? 0,
         chatSessions: chatSessionsCount.count ?? 0,
         chatMessages: chatMessagesCount.count ?? 0,
@@ -68,6 +83,10 @@ export async function GET(req: NextRequest) {
         ads: adsCount.count ?? 0,
         payments: paymentsCount.count ?? 0,
         usageLogs: usageCount.count ?? 0,
+      },
+      brevo: {
+        todaySent: brevoTodayCount.count ?? 0,
+        dailyFreeLimit: 300, // 300 emails/day Brevo Free Tier
       },
     });
   } catch (err) {
