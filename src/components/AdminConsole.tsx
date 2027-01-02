@@ -148,10 +148,17 @@ const NAV_TABS: { id: AdminTab; label: string }[] = [
   { id: "settings", label: "Admin Settings" },
 ];
 
+const ADMIN_TAB_STORAGE_KEY = "futian-admin-active-tab";
+
+function isAdminTab(value: string | null): value is AdminTab {
+  return Boolean(value && NAV_TABS.some((t) => t.id === value));
+}
+
 export default function AdminConsole() {
   const [authChecking, setAuthChecking] = useState(true);
   const [adminUser, setAdminUser] = useState<FutianUser | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [tabHydrated, setTabHydrated] = useState(false);
   const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
 
   // Login & Forgot Password state
@@ -253,6 +260,36 @@ export default function AdminConsole() {
       document.body.style.overflow = prevOverflow;
     };
   }, [selectedUser, selectedContrib, selectedAd]);
+
+  // Restore last active Admin tab on refresh (URL hash first, then localStorage)
+  useEffect(() => {
+    try {
+      const hashTab = window.location.hash.replace(/^#/, "").trim();
+      const storedTab = window.localStorage.getItem(ADMIN_TAB_STORAGE_KEY);
+      if (isAdminTab(hashTab)) {
+        setActiveTab(hashTab);
+      } else if (isAdminTab(storedTab)) {
+        setActiveTab(storedTab);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setTabHydrated(true);
+    }
+  }, []);
+
+  // Persist active Admin tab to localStorage + URL hash whenever it changes
+  useEffect(() => {
+    if (!tabHydrated) return;
+    try {
+      window.localStorage.setItem(ADMIN_TAB_STORAGE_KEY, activeTab);
+      if (adminUser && window.location.hash !== `#${activeTab}`) {
+        window.history.replaceState(null, "", `#${activeTab}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeTab, tabHydrated, adminUser]);
 
   // Theme sync
   useEffect(() => {
