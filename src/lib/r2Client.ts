@@ -1,0 +1,74 @@
+"use client";
+
+import { getSupabaseBrowserClient } from "@/lib/supabase";
+import { compressImageForUpload } from "@/lib/imageCompress";
+
+export type R2Folder = "library" | "updates" | "ads" | "map";
+
+export interface R2UploadResult {
+  publicUrl: string;
+  fileName: string;
+  fileSize: number;
+}
+
+/**
+ * Uploads any file directly to Cloudflare R2 via /api/storage/r2-presign.
+ * All image files are automatically compressed to <= 100 KB before upload.
+ */
+export async function uploadFileToR2(
+  file: File,
+  folder: R2Folder,
+  options?: { forceImageCompress?: boolean }
+): Promise<R2UploadResult> {
+  let uploadFile = file;
+  if (options?.forceImageCompress || file.type.startsWith("image/")) {
+    const compressed = await compressImageForUpload(file, {
+      maxBytes: 100 * 1024,
+    });
+    uploadFile = compressed.file;
+  }
+
+  const sb = getSupabaseBrowserClient();
+  const sess = sb ? await sb.auth.getSession() : null;
+  const accessToken = sess?.data?.session?.access_token;
+
+  const contentType = uploadFile.type || "application/octet-stream";
+  const presignRes = await fetch("/api/storage/r2-presign", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify({
+      fileName: uploadFile.name,
+      contentType,
+      folder,
+    }),
+  });
+
+  const presignData = (await presignRes.json().catch(() => ({}))) as {
+    uploadUrl?: string;
+    publicUrl?: string;
+    error?: string;
+  };
+
+  if (!presignRes.ok || !presignData.uploadUrl || !presignData.publicUrl) {
+    throw new Error(presignData.error || "Could not prepare Cloudflare R2 upload.");
+  }
+
+  const putRes = await fetch(presignData.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: uploadFile,
+  });
+
+  if (!putRes.ok) {
+    throw new Error("Cloudflare R2 upload failed. Please try again.");
+  }
+
+  return {
+    publicUrl: presignData.publicUrl,
+    fileName: uploadFile.name,
+    fileSize: uploadFile.size,
+  };
+}

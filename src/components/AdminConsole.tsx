@@ -24,7 +24,7 @@ import {
   validatePassword,
   type FutianUser,
 } from "@/lib/futiaSchools";
-import { compressImageForUpload } from "@/lib/imageCompress";
+import { uploadFileToR2 } from "@/lib/r2Client";
 
 type AdminTab =
   | "overview"
@@ -631,56 +631,12 @@ export default function AdminConsole() {
       let fileSize: number | null = null;
 
       if (libType !== "text" && libFile) {
-        let uploadFile = libFile;
-        if (libType === "image" || libFile.type.startsWith("image/")) {
-          const compressed = await compressImageForUpload(libFile, {
-            maxBytes: 100 * 1024,
-          });
-          uploadFile = compressed.file;
-        }
-        const { data: sessData } = await sb.auth.getSession();
-        const accessToken = sessData?.session?.access_token;
-        if (!accessToken) {
-          showToast("Session expired. Please sign in again.");
-          return;
-        }
-
-        const contentType = uploadFile.type || "application/octet-stream";
-        const presignRes = await fetch("/api/storage/r2-presign", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            fileName: uploadFile.name,
-            contentType,
-            folder: "library",
-          }),
+        const uploaded = await uploadFileToR2(libFile, "library", {
+          forceImageCompress: libType === "image",
         });
-        const presignData = (await presignRes.json().catch(() => ({}))) as {
-          uploadUrl?: string;
-          publicUrl?: string;
-          error?: string;
-        };
-        if (!presignRes.ok || !presignData.uploadUrl || !presignData.publicUrl) {
-          showToast(presignData.error || "Could not prepare R2 upload.");
-          return;
-        }
-
-        const putRes = await fetch(presignData.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": contentType },
-          body: uploadFile,
-        });
-        if (!putRes.ok) {
-          showToast("Cloudflare R2 upload failed. Please try again.");
-          return;
-        }
-
-        fileUrl = presignData.publicUrl;
-        fileName = uploadFile.name;
-        fileSize = uploadFile.size;
+        fileUrl = uploaded.publicUrl;
+        fileName = uploaded.fileName;
+        fileSize = uploaded.fileSize;
       }
 
       const primarySchool = FUTIA_SCHOOLS.find((s) => s.code === libSchools[0]);
@@ -769,19 +725,10 @@ export default function AdminConsole() {
     try {
       let imageUrl: string | null = null;
       if (updImageFile) {
-        const compressed = await compressImageForUpload(updImageFile, {
-          maxBytes: 100 * 1024,
+        const uploaded = await uploadFileToR2(updImageFile, "updates", {
+          forceImageCompress: true,
         });
-        const safeName = `${Date.now()}-${compressed.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        const { error: upErr } = await sb.storage
-          .from("updates")
-          .upload(safeName, compressed.file, { upsert: false });
-        if (upErr) {
-          showToast(upErr.message || "Image upload failed.");
-          return;
-        }
-        const { data: pub } = sb.storage.from("updates").getPublicUrl(safeName);
-        imageUrl = pub.publicUrl;
+        imageUrl = uploaded.publicUrl;
       }
 
       const parsedUpdLevels = updLevels

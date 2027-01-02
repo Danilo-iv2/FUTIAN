@@ -4,6 +4,16 @@ import { createR2PresignedPutUrl } from "@/lib/r2";
 
 export async function POST(req: Request) {
   try {
+    const body = (await req.json()) as {
+      fileName?: string;
+      contentType?: string;
+      folder?: string;
+    };
+
+    const rawFolder = (body.folder || "library").replace(/[^a-zA-Z0-9_-]/g, "");
+    const allowedFolders = new Set(["library", "updates", "ads", "map"]);
+    const folder = allowedFolders.has(rawFolder) ? rawFolder : "library";
+
     const authHeader = req.headers.get("authorization") || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
     if (!token) {
@@ -32,28 +42,27 @@ export async function POST(req: Request) {
       .eq("id", userData.user.id)
       .maybeSingle();
 
-    const isAllowed =
+    // Any active signed-in user can upload an Ad creative to ads/; library/updates/map require Admin or Approved Contributor
+    const isAdminOrContributor =
       profile &&
       !profile.suspended &&
       (profile.role === "admin" ||
         (profile.role === "contributor" &&
           profile.contributor_status === "approved"));
 
+    const isAllowed =
+      folder === "ads"
+        ? Boolean(profile && !profile.suspended)
+        : Boolean(isAdminOrContributor);
+
     if (!isAllowed) {
       return NextResponse.json(
-        { error: "Only Admins and Approved Contributors can upload Library files." },
+        { error: "You do not have permission to upload to this folder." },
         { status: 403 }
       );
     }
 
-    const body = (await req.json()) as {
-      fileName?: string;
-      contentType?: string;
-      folder?: string;
-    };
-
     const rawName = (body.fileName || "file").replace(/[^a-zA-Z0-9._-]/g, "_");
-    const folder = (body.folder || "library").replace(/[^a-zA-Z0-9_-]/g, "");
     const contentType = body.contentType || "application/octet-stream";
     const objectKey = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${rawName}`;
 
