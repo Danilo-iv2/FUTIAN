@@ -10,10 +10,12 @@ import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
 import PasswordInput from "@/components/PasswordInput";
 import ChatMessageContent from "@/components/ChatMessageContent";
+import { getGuestDeviceFingerprint } from "@/lib/deviceFingerprint";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
   DEFAULT_PLATFORM_SETTINGS,
   changePasswordInSupabase,
+  checkCurrentDeviceActiveInSupabase,
   deleteAllUserChatsInSupabase,
   deleteChatSessionInSupabase,
   deleteOwnAccountInSupabase,
@@ -881,6 +883,7 @@ export default function FutianRoll() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             userId: currentUser?.id ?? null,
+            deviceFp: getGuestDeviceFingerprint(),
             messages: history.map((m) => ({
               role: m.role === "assistant" ? "assistant" : "user",
               content: m.text,
@@ -2383,11 +2386,15 @@ export default function FutianRoll() {
 
   // Fetch live daily AI usage quota whenever user/plan changes
   useEffect(() => {
-    const uid = currentUser?.id ? `?userId=${encodeURIComponent(currentUser.id)}` : "";
+    const qs = new URLSearchParams();
+    if (currentUser?.id) qs.set("userId", currentUser.id);
+    const fp = getGuestDeviceFingerprint();
+    if (fp) qs.set("deviceFp", fp);
+    const queryStr = qs.toString() ? `?${qs.toString()}` : "";
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/chat${uid}`);
+        const res = await fetch(`/api/chat${queryStr}`);
         if (!res.ok || cancelled) return;
         const q = (await res.json()) as {
           used?: number;
@@ -2456,6 +2463,35 @@ export default function FutianRoll() {
       }
     })();
   }, [platformSettings.premiumDays]);
+
+  // Auto-logout this device if a 3rd device logged in and evicted it (max 2 devices)
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    const verifyDevice = async () => {
+      const stillActive = await checkCurrentDeviceActiveInSupabase();
+      if (!active || stillActive) return;
+      await signOutFromSupabase();
+      saveCurrentUser(null);
+      setCurrentUser(null);
+      setSessions([]);
+      setMessages([]);
+      setActiveChatId(null);
+      setPaystackToast(
+        "Signed out: your account was logged in on another device (max 2 active devices)."
+      );
+      window.setTimeout(() => setPaystackToast(null), 6000);
+    };
+    void verifyDevice();
+    const onFocus = () => void verifyDevice();
+    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => void verifyDevice(), 90_000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(timer);
+    };
+  }, [currentUser]);
 
   // Track Ad impressions once per ad per session
   useEffect(() => {

@@ -31,6 +31,7 @@ export async function GET(req: Request) {
     const ip = getClientIp(req);
     const url = new URL(req.url);
     const rawUid = url.searchParams.get("userId") || "";
+    const rawFp = (url.searchParams.get("deviceFp") || "").trim().slice(0, 64) || null;
     const validUserId = UUID_RE.test(rawUid) ? rawUid : null;
     const sb = getSupabaseServerClient();
     const backendSecret = process.env.FUTIAN_BACKEND_SECRET;
@@ -43,6 +44,7 @@ export async function GET(req: Request) {
       p_user_id: validUserId,
       p_client_key: ip,
       p_secret: backendSecret,
+      p_device_fp: rawFp,
     });
 
     const used = Number(quota?.used ?? 0);
@@ -71,6 +73,7 @@ export async function POST(req: Request) {
     const body = JSON.parse(rawBody || "{}") as {
       messages?: IncomingMessage[];
       userId?: string | null;
+      deviceFp?: string | null;
       studentContext?: {
         school?: string;
         department?: string;
@@ -87,6 +90,10 @@ export async function POST(req: Request) {
       )
         ? body.userId
         : null;
+    const cleanDeviceFp =
+      typeof body.deviceFp === "string" && body.deviceFp.trim().length > 0
+        ? body.deviceFp.trim().slice(0, 64)
+        : null;
 
     // Enforce Admin-configured daily AI limits (Guest: 3, Free: 5, Premium: 15, or custom code)
     let quotaInfo: { used: number; limit: number; remaining: number; tier: string } | null = null;
@@ -95,6 +102,7 @@ export async function POST(req: Request) {
         p_user_id: validUserId,
         p_client_key: ip,
         p_secret: backendSecret,
+        p_device_fp: cleanDeviceFp,
       });
 
       if (quota) {
@@ -296,6 +304,7 @@ export async function POST(req: Request) {
         p_completion_tokens: completionTokens,
         p_estimated_cost_usd: Number(estCostUsd.toFixed(6)),
         p_secret: backendSecret,
+        p_device_fp: cleanDeviceFp,
       });
     }
 

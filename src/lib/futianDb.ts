@@ -623,6 +623,21 @@ export async function trackAdEventInSupabase(
   });
 }
 
+/**
+ * Checks whether this browser's device_id is still an active session in user_devices.
+ * Returns false if a 3rd device logged in and evicted this device.
+ */
+export async function checkCurrentDeviceActiveInSupabase(): Promise<boolean> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return true;
+  const deviceId = getOrCreateDeviceId();
+  const { data, error } = await sb.rpc("futian_is_device_active", {
+    p_device_id: deviceId,
+  });
+  if (error) return true; // Fail open on transient network errors
+  return Boolean(data);
+}
+
 export async function loadUserReadUpdatesFromSupabase(
   userId: string
 ): Promise<string[]> {
