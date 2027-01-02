@@ -152,6 +152,41 @@ interface PaymentRow {
   created_at: string;
 }
 
+interface StorageStatsResponse {
+  r2: {
+    configured: boolean;
+    bucket: string;
+    totalObjects: number;
+    totalBytes: number;
+    freeTierBytes: number;
+    folders: {
+      library: { count: number; bytes: number };
+      updates: { count: number; bytes: number };
+      ads: { count: number; bytes: number };
+      map: { count: number; bytes: number };
+      other: { count: number; bytes: number };
+    };
+  };
+  supabase: {
+    profiles: number;
+    chatSessions: number;
+    chatMessages: number;
+    libraryItems: number;
+    updates: number;
+    aiKnowledge: number;
+    ads: number;
+    payments: number;
+    usageLogs: number;
+  };
+}
+
+function formatBytesHuman(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 const NAV_TABS: { id: AdminTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "users", label: "Users" },
@@ -200,6 +235,7 @@ export default function AdminConsole() {
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeRow[]>([]);
   const [redemptionCodes, setRedemptionCodes] = useState<RedemptionCodeRow[]>([]);
+  const [storageStats, setStorageStats] = useState<StorageStatsResponse | null>(null);
   const [codeLabel, setCodeLabel] = useState("");
   const [codeDurationDays, setCodeDurationDays] = useState(30);
   const [codeDailyAiLimit, setCodeDailyAiLimit] = useState(15);
@@ -444,6 +480,23 @@ export default function AdminConsole() {
       }
       if (!knowledgeRes.error && Array.isArray(knowledgeRes.data)) {
         setKnowledgeItems(knowledgeRes.data as KnowledgeRow[]);
+      }
+
+      // Fetch live Cloudflare R2 + Supabase storage statistics
+      try {
+        const { data: sessData } = await sb.auth.getSession();
+        const token = sessData?.session?.access_token;
+        if (token) {
+          const stRes = await fetch("/api/admin/storage-stats", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (stRes.ok) {
+            const stJson = (await stRes.json()) as StorageStatsResponse;
+            setStorageStats(stJson);
+          }
+        }
+      } catch {
+        // ignore storage fetch errors
       }
     } finally {
       setLoadingData(false);
@@ -1872,6 +1925,148 @@ export default function AdminConsole() {
                   <p className="mt-1 text-[11.5px] text-foreground/55">
                     {libraryItems.length} Library · {updates.length} Updates
                   </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Storage & Infrastructure Monitor (Cloudflare R2 + Supabase Cloud DB) */}
+            <div className="liquid-glass-strong rounded-[26px] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[17px] font-bold tracking-tight">
+                    Storage &amp; Infrastructure Monitor
+                  </h2>
+                  <p className="text-[12.5px] text-foreground/55">
+                    Live usage across Cloudflare R2 Object Storage and Supabase Cloud Database
+                  </p>
+                </div>
+                <span className="liquid-glass-chip rounded-full px-3 py-1 text-[11.5px] font-semibold text-foreground/75">
+                  R2 Egress: Free (Zero bandwidth fee)
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                {/* Cloudflare R2 */}
+                <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-semibold text-foreground">
+                      Cloudflare R2 ({storageStats?.r2.bucket || "futian-library"})
+                    </p>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {storageStats?.r2.configured ? "Connected" : "Checking…"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[22px] font-bold text-foreground">
+                      {storageStats ? formatBytesHuman(storageStats.r2.totalBytes) : "—"}
+                    </p>
+                    <p className="text-[11.5px] text-foreground/55">
+                      of 10 GB Free Tier · {storageStats?.r2.totalObjects ?? 0} files
+                    </p>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                    <div
+                      className="h-full rounded-full bg-foreground transition-all duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          storageStats
+                            ? (storageStats.r2.totalBytes /
+                                Math.max(1, storageStats.r2.freeTierBytes)) *
+                              100
+                            : 0
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-0.5 grid grid-cols-2 gap-1.5 text-[11.5px] text-foreground/65">
+                    <span>
+                      Library: <strong>{storageStats?.r2.folders.library.count ?? 0}</strong> (
+                      {formatBytesHuman(storageStats?.r2.folders.library.bytes ?? 0)})
+                    </span>
+                    <span>
+                      Updates: <strong>{storageStats?.r2.folders.updates.count ?? 0}</strong> (
+                      {formatBytesHuman(storageStats?.r2.folders.updates.bytes ?? 0)})
+                    </span>
+                    <span>
+                      Ads: <strong>{storageStats?.r2.folders.ads.count ?? 0}</strong> (
+                      {formatBytesHuman(storageStats?.r2.folders.ads.bytes ?? 0)})
+                    </span>
+                    <span>
+                      Map / Other:{" "}
+                      <strong>
+                        {(storageStats?.r2.folders.map.count ?? 0) +
+                          (storageStats?.r2.folders.other.count ?? 0)}
+                      </strong>{" "}
+                      (
+                      {formatBytesHuman(
+                        (storageStats?.r2.folders.map.bytes ?? 0) +
+                          (storageStats?.r2.folders.other.bytes ?? 0)
+                      )}
+                      )
+                    </span>
+                  </div>
+                </div>
+
+                {/* Supabase Cloud Database */}
+                <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-semibold text-foreground">
+                      Supabase Cloud Database (Postgres)
+                    </p>
+                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Live
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[22px] font-bold text-foreground">
+                      {storageStats
+                        ? (
+                            storageStats.supabase.profiles +
+                            storageStats.supabase.chatSessions +
+                            storageStats.supabase.chatMessages +
+                            storageStats.supabase.libraryItems +
+                            storageStats.supabase.updates +
+                            storageStats.supabase.aiKnowledge +
+                            storageStats.supabase.ads +
+                            storageStats.supabase.payments +
+                            storageStats.supabase.usageLogs
+                          ).toLocaleString()
+                        : "—"}
+                    </p>
+                    <p className="text-[11.5px] text-foreground/55">
+                      total records · 500 MB Free Tier
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11.5px] text-foreground/65">
+                    <span>
+                      Profiles: <strong>{storageStats?.supabase.profiles ?? 0}</strong>
+                    </span>
+                    <span>
+                      Cloud Chats: <strong>{storageStats?.supabase.chatSessions ?? 0}</strong> (
+                      {storageStats?.supabase.chatMessages ?? 0} msgs)
+                    </span>
+                    <span>
+                      AI Knowledge: <strong>{storageStats?.supabase.aiKnowledge ?? 0}</strong>
+                    </span>
+                    <span>
+                      Library / Updates:{" "}
+                      <strong>
+                        {(storageStats?.supabase.libraryItems ?? 0) +
+                          (storageStats?.supabase.updates ?? 0)}
+                      </strong>
+                    </span>
+                    <span>
+                      Ads / Payments:{" "}
+                      <strong>
+                        {(storageStats?.supabase.ads ?? 0) +
+                          (storageStats?.supabase.payments ?? 0)}
+                      </strong>
+                    </span>
+                    <span>
+                      Usage Logs: <strong>{storageStats?.supabase.usageLogs ?? 0}</strong>
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

@@ -3545,18 +3545,55 @@ export default function FutianRoll() {
               </svg>
             </button>
 
-            {/* Top-right split Liquid Glass capsule (appears on Chat tab once a message is sent) */}
-            {activeTab === "chat" && messages.length > 0 && (
+            {/* Top-right Guest Auth capsule (shows when signed out so first-time visitors immediately see they can Log in / Sign up) */}
+            {!currentUser && !(activeTab === "chat" && messages.length > 0) && (
               <div
-                ref={chatMenuRef}
                 onClick={(e) => e.stopPropagation()}
-                className="chat-bubble-enter pointer-events-auto"
+                className="chat-bubble-enter pointer-events-auto flex items-center gap-1.5"
                 style={{
                   position: "absolute",
                   top: "max(1rem, env(safe-area-inset-top))",
                   right: "max(1rem, env(safe-area-inset-right))",
                 }}
               >
+                <button
+                  type="button"
+                  onClick={() => handleOpenAuth("login")}
+                  className="liquid-glass-chip h-10 cursor-pointer rounded-full px-3.5 text-[13px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                >
+                  Log in
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAuth("signup")}
+                  className="h-10 cursor-pointer rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm transition-transform active:scale-95"
+                >
+                  Sign up
+                </button>
+              </div>
+            )}
+
+            {/* Top-right split Liquid Glass capsule (appears on Chat tab once a message is sent) */}
+            {activeTab === "chat" && messages.length > 0 && (
+              <div
+                ref={chatMenuRef}
+                onClick={(e) => e.stopPropagation()}
+                className="chat-bubble-enter pointer-events-auto flex items-center gap-2"
+                style={{
+                  position: "absolute",
+                  top: "max(1rem, env(safe-area-inset-top))",
+                  right: "max(1rem, env(safe-area-inset-right))",
+                }}
+              >
+                {!currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAuth("signup")}
+                    className="h-10 cursor-pointer rounded-full bg-foreground px-3.5 text-[12.5px] font-semibold text-background shadow-sm transition-transform active:scale-95"
+                  >
+                    Sign up
+                  </button>
+                )}
                 <div className="flex items-center gap-[3px]">
                   {/* Left half of capsule: New Chat */}
                   <button

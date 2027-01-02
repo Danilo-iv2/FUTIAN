@@ -176,3 +176,157 @@ export async function deleteR2ObjectsByUrls(urls: string[]): Promise<number> {
 
   return deleted;
 }
+
+export interface R2StorageStats {
+  configured: boolean;
+  bucket: string;
+  totalObjects: number;
+  totalBytes: number;
+  freeTierBytes: number;
+  folders: {
+    library: { count: number; bytes: number };
+    updates: { count: number; bytes: number };
+    ads: { count: number; bytes: number };
+    map: { count: number; bytes: number };
+    other: { count: number; bytes: number };
+  };
+}
+
+/**
+ * Lists objects in Cloudflare R2 via AWS SigV4 ListObjectsV2 to compute real live storage usage.
+ */
+export async function getR2BucketUsageStats(): Promise<R2StorageStats> {
+  const accountId = process.env.R2_ACCOUNT_ID;
+  const bucket = process.env.R2_BUCKET_NAME || "futian-library";
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+
+  const stats: R2StorageStats = {
+    configured: Boolean(accountId && accessKeyId && secretAccessKey),
+    bucket,
+    totalObjects: 0,
+    totalBytes: 0,
+    freeTierBytes: 10 * 1024 * 1024 * 1024, // 10 GB Cloudflare R2 free tier
+    folders: {
+      library: { count: 0, bytes: 0 },
+      updates: { count: 0, bytes: 0 },
+      ads: { count: 0, bytes: 0 },
+      map: { count: 0, bytes: 0 },
+      other: { count: 0, bytes: 0 },
+    },
+  };
+
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    return stats;
+  }
+
+  const host = `${accountId}.r2.cloudflarestorage.com`;
+  const region = "auto";
+  const service = "s3";
+  let continuationToken: string | null = null;
+  let pages = 0;
+
+  while (pages < 10) {
+    pages += 1;
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+    const canonicalUri = `/${encodeRfc3986(bucket)}`;
+    const payloadHash = sha256Hex("");
+
+    const queryPairs: [string, string][] = [["list-type", "2"]];
+    if (continuationToken) {
+      queryPairs.push(["continuation-token", continuationToken]);
+    }
+    const canonicalQuery = queryPairs
+      .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+      .sort()
+      .join("&");
+
+    const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+    const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+    const canonicalRequest = [
+      "GET",
+      canonicalUri,
+      canonicalQuery,
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join("\n");
+
+    const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+    const stringToSign = [
+      "AWS4-HMAC-SHA256",
+      amzDate,
+      credentialScope,
+      sha256Hex(canonicalRequest),
+    ].join("\n");
+
+    const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, region);
+    const kService = hmacSha256(kRegion, service);
+    const kSigning = hmacSha256(kService, "aws4_request");
+    const signature = crypto
+      .createHmac("sha256", kSigning)
+      .update(stringToSign, "utf8")
+      .digest("hex");
+
+    const authHeader = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    try {
+      const res = await fetch(`https://${host}${canonicalUri}?${canonicalQuery}`, {
+        method: "GET",
+        headers: {
+          Host: host,
+          "x-amz-date": amzDate,
+          "x-amz-content-sha256": payloadHash,
+          Authorization: authHeader,
+        },
+      });
+      if (!res.ok) break;
+      const xml = await res.text();
+
+      const itemRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
+      let match: RegExpExecArray | null;
+      while ((match = itemRegex.exec(xml)) !== null) {
+        const block = match[1];
+        const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block);
+        const sizeMatch = /<Size>(\d+)<\/Size>/.exec(block);
+        const key = keyMatch ? keyMatch[1] : "";
+        const size = sizeMatch ? Number(sizeMatch[1]) : 0;
+
+        stats.totalObjects += 1;
+        stats.totalBytes += size;
+
+        if (key.startsWith("library/")) {
+          stats.folders.library.count += 1;
+          stats.folders.library.bytes += size;
+        } else if (key.startsWith("updates/")) {
+          stats.folders.updates.count += 1;
+          stats.folders.updates.bytes += size;
+        } else if (key.startsWith("ads/")) {
+          stats.folders.ads.count += 1;
+          stats.folders.ads.bytes += size;
+        } else if (key.startsWith("map/")) {
+          stats.folders.map.count += 1;
+          stats.folders.map.bytes += size;
+        } else {
+          stats.folders.other.count += 1;
+          stats.folders.other.bytes += size;
+        }
+      }
+
+      const truncatedMatch = /<IsTruncated>true<\/IsTruncated>/.exec(xml);
+      const tokenMatch = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+      if (truncatedMatch && tokenMatch?.[1]) {
+        continuationToken = tokenMatch[1];
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+
+  return stats;
+}
