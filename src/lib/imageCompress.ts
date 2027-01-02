@@ -9,7 +9,7 @@ export interface CompressedImageResult {
   mimeType: string;
 }
 
-const DEFAULT_MAX_BYTES = 100 * 1024; // 100 KB hard target
+const DEFAULT_MAX_BYTES = 1024 * 1024; // 1 MB maximum for sharp zoomable clarity
 
 function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -47,7 +47,7 @@ export async function compressImageForUpload(
   options?: { maxBytes?: number; maxDimension?: number }
 ): Promise<CompressedImageResult> {
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BYTES;
-  const initialMaxDim = options?.maxDimension ?? 1600;
+  const initialMaxDim = options?.maxDimension ?? 2400;
 
   if (!file.type.startsWith("image/")) {
     throw new Error("Selected file is not an image.");

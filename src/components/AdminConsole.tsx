@@ -1648,7 +1648,7 @@ export default function AdminConsole() {
                   onChange={(v) => setLibType(v as AdminLibraryRow["material_type"])}
                   options={[
                     { value: "document", label: "Document / PDF" },
-                    { value: "image", label: "Image (≤ 100 KB)" },
+                    { value: "image", label: "Image (≤ 1 MB)" },
                     { value: "text", label: "Text Note" },
                     { value: "video", label: "Video" },
                     { value: "audio", label: "Audio" },
@@ -1726,7 +1726,7 @@ export default function AdminConsole() {
                         : "Tap to choose one or more files"}
                     </span>
                     <span className="text-[11.5px] text-foreground/55">
-                      Select multiple PDFs, images (≤ 100 KB), videos, or audio at once
+                      Select multiple PDFs, images (≤ 1 MB), videos, or audio at once
                     </span>
                     <input
                       type="file"
@@ -1918,7 +1918,7 @@ export default function AdminConsole() {
                     {updImageFile ? "Change memo image" : "Tap to attach image memo (optional)"}
                   </span>
                   <span className="text-[11.5px] text-foreground/55">
-                    PNG, JPG, WebP — automatically compressed ≤ 100 KB
+                    PNG, JPG, WebP — automatically compressed ≤ 1 MB
                   </span>
                   <input
                     type="file"

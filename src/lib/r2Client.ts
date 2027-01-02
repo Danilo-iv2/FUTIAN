@@ -23,7 +23,8 @@ export async function uploadFileToR2(
   let uploadFile = file;
   if (options?.forceImageCompress || file.type.startsWith("image/")) {
     const compressed = await compressImageForUpload(file, {
-      maxBytes: 100 * 1024,
+      maxBytes: 1024 * 1024,
+      maxDimension: 2400,
     });
     uploadFile = compressed.file;
   }
