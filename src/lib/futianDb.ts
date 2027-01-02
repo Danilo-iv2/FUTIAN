@@ -136,6 +136,10 @@ export function mapProfileRowToUser(row: Record<string, unknown>): FutianUser {
     plan: row.plan === "premium" ? "premium" : "free",
     planExpiresAt:
       typeof row.plan_expires_at === "string" ? row.plan_expires_at : null,
+    customLimits:
+      row.custom_limits && typeof row.custom_limits === "object"
+        ? (row.custom_limits as FutianUser["customLimits"])
+        : null,
     suspended: Boolean(row.suspended),
     createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
   };
@@ -539,4 +543,29 @@ export async function markUpdateReadInSupabase(
   await sb
     .from("update_reads")
     .upsert({ user_id: userId, update_id: updateId }, { onConflict: "user_id,update_id" });
+}
+
+export async function redeemCodeInSupabase(
+  code: string
+): Promise<{ ok: boolean; user?: FutianUser; durationDays?: number; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return { ok: false, error: "Database connection is not configured." };
+
+  const { data, error } = await sb.rpc("futian_redeem_code", {
+    p_code: code.trim().toUpperCase(),
+  });
+
+  if (error) {
+    return { ok: false, error: error.message || "Could not redeem code." };
+  }
+  if (!data?.ok) {
+    return { ok: false, error: data?.error || "Invalid redemption code." };
+  }
+
+  const freshUser = await fetchCurrentSupabaseUser();
+  return {
+    ok: true,
+    user: freshUser ?? undefined,
+    durationDays: Number(data.durationDays || 30),
+  };
 }

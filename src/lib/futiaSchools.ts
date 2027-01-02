@@ -90,6 +90,16 @@ export const FUTIA_SCHOOLS: FutiaSchool[] = [
   },
 ];
 
+export interface UserCustomLimits {
+  codeId?: string;
+  code?: string;
+  dailyAiLimit?: number;
+  allowLibraryDownload?: boolean;
+  allowCloudChat?: boolean;
+  hideAds?: boolean;
+  maxDevices?: number;
+}
+
 export interface FutianUser {
   id: string;
   surname: string;
@@ -111,6 +121,7 @@ export interface FutianUser {
   contributorStatus?: "pending" | "approved" | "rejected" | "suspended" | null;
   plan?: "free" | "premium";
   planExpiresAt?: string | null;
+  customLimits?: UserCustomLimits | null;
   suspended?: boolean;
   createdAt: number;
 }

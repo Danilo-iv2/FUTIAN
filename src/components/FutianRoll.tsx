@@ -23,6 +23,7 @@ import {
   loadUserChatsFromSupabase,
   loadUserReadUpdatesFromSupabase,
   markUpdateReadInSupabase,
+  redeemCodeInSupabase,
   signOutFromSupabase,
   updateChatMessageInSupabase,
   upsertChatSessionInSupabase,
@@ -675,13 +676,26 @@ export default function FutianRoll() {
   const [welcomeFinished, setWelcomeFinished] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
+  const [redeemInput, setRedeemInput] = useState("");
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [redeemError, setRedeemError] = useState<string | null>(null);
+  const [redeemSuccess, setRedeemSuccess] = useState<string | null>(null);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const userIsPremium = isUserPremium(currentUser);
+  const activeCustom = userIsPremium ? currentUser?.customLimits ?? null : null;
+  const canDownloadLibrary =
+    !platformSettings.libraryDownloadPremiumOnly ||
+    (userIsPremium && (activeCustom?.allowLibraryDownload ?? true));
   const shouldSyncChatsToCloud =
     Boolean(currentUser) &&
-    (!platformSettings.cloudChatPremiumOnly || userIsPremium);
-  const adsAllowedForUser = !(userIsPremium && platformSettings.hideAdsForPremium);
+    (!platformSettings.cloudChatPremiumOnly ||
+      (userIsPremium && (activeCustom?.allowCloudChat ?? true)));
+  const adsAllowedForUser = !(
+    userIsPremium &&
+    platformSettings.hideAdsForPremium &&
+    (activeCustom?.hideAds ?? true)
+  );
   const activeSidebarAd = adsAllowedForUser
     ? approvedAds.find(
         (ad) => ad.placement === "sidebar" && !dismissedAdIds.includes(ad.id)
@@ -4124,9 +4138,7 @@ export default function FutianRoll() {
             <LibraryView
               items={libraryItems}
               currentUser={currentUser}
-              canDownload={
-                !platformSettings.libraryDownloadPremiumOnly || userIsPremium
-              }
+              canDownload={canDownloadLibrary}
               premiumFeeNgn={platformSettings.premiumFeeNgn}
               premiumDays={platformSettings.premiumDays}
               onOpenAuth={handleOpenAuth}
@@ -5088,13 +5100,19 @@ export default function FutianRoll() {
           }
 
           if (settingsSection === "subscription") {
+            const activeAiLimit = userIsPremium
+              ? activeCustom?.dailyAiLimit ?? platformSettings.premiumDailyAiLimit
+              : currentUser
+                ? platformSettings.freeDailyAiLimit
+                : platformSettings.guestDailyAiLimit;
+
             return (
               <div className="flex flex-col">
                 <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
                   Subscription
                 </h3>
                 <p className="mt-1 text-[13.5px] text-foreground/60">
-                  Manage your FUTIAN plan and billing
+                  Manage your FUTIAN plan and redemption codes
                 </p>
 
                 <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 text-[13.5px]">
@@ -5102,6 +5120,24 @@ export default function FutianRoll() {
                     <span className="text-foreground/60">Current Plan</span>
                     <span className="rounded-full bg-foreground px-3 py-0.5 text-[12px] font-semibold text-background">
                       {userIsPremium ? "Premium" : "Free"}
+                    </span>
+                  </div>
+                  {userIsPremium && currentUser?.planExpiresAt && (
+                    <>
+                      <div className="h-px bg-border-subtle" />
+                      <div className="flex items-center justify-between">
+                        <span className="text-foreground/60">Active Until</span>
+                        <span className="font-medium text-foreground">
+                          {new Date(currentUser.planExpiresAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div className="h-px bg-border-subtle" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">Your Daily AI Limit</span>
+                    <span className="font-semibold text-foreground">
+                      {activeAiLimit} questions / day
                     </span>
                   </div>
                   <div className="h-px bg-border-subtle" />
@@ -5118,6 +5154,82 @@ export default function FutianRoll() {
                     <li>• Cloud Chat History synced across up to {platformSettings.maxDevices} devices</li>
                     <li>• Ad-free experience across FUTIAN</li>
                   </ul>
+                </div>
+
+                {/* One-time Redemption Code box */}
+                <div className="mt-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <p className="text-[13.5px] font-semibold text-foreground">
+                    Redeem a Code
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-foreground/55">
+                    Have a one-time access code from FUTIAN? Paste it below.
+                  </p>
+
+                  {redeemError && (
+                    <p className="mt-2 text-[12.5px] font-medium text-red-500">
+                      {redeemError}
+                    </p>
+                  )}
+                  {redeemSuccess && (
+                    <p className="mt-2 text-[12.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                      {redeemSuccess}
+                    </p>
+                  )}
+
+                  {currentUser ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (redeemBusy || !redeemInput.trim()) return;
+                        setRedeemError(null);
+                        setRedeemSuccess(null);
+                        setRedeemBusy(true);
+                        try {
+                          const res = await redeemCodeInSupabase(redeemInput);
+                          if (!res.ok) {
+                            setRedeemError(res.error || "Invalid code.");
+                            return;
+                          }
+                          if (res.user) setCurrentUser(res.user);
+                          setRedeemInput("");
+                          setRedeemSuccess(
+                            `Code redeemed! Access unlocked for ${res.durationDays} days.`
+                          );
+                        } finally {
+                          setRedeemBusy(false);
+                        }
+                      }}
+                      className="mt-3 flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={redeemInput}
+                        onChange={(e) =>
+                          setRedeemInput(e.target.value.toUpperCase())
+                        }
+                        placeholder="FUTIAN-XXXX-XXXX"
+                        className="min-w-0 flex-1 rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 font-mono text-[13.5px] uppercase tracking-wider text-foreground outline-none focus:border-foreground/30"
+                      />
+                      <button
+                        type="submit"
+                        disabled={redeemBusy || !redeemInput.trim()}
+                        className="shrink-0 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95 disabled:opacity-45"
+                      >
+                        {redeemBusy ? "Applying…" : "Redeem"}
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCloseSettings();
+                        handleOpenAuth("login");
+                      }}
+                      className="mt-3 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[13px] font-semibold text-background active:scale-95"
+                    >
+                      Log in to redeem code
+                    </button>
+                  )}
                 </div>
               </div>
             );

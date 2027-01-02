@@ -33,8 +33,26 @@ type AdminTab =
   | "ads"
   | "library"
   | "updates"
+  | "codes"
   | "premium"
   | "settings";
+
+interface RedemptionCodeRow {
+  id: string;
+  code: string;
+  label: string | null;
+  duration_days: number;
+  daily_ai_limit: number;
+  allow_library_download: boolean;
+  allow_cloud_chat: boolean;
+  hide_ads: boolean;
+  max_devices: number;
+  status: "active" | "redeemed" | "cancelled";
+  redeemed_by_email: string | null;
+  redeemed_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
 
 interface AdminAdRow {
   id: string;
@@ -116,6 +134,7 @@ const NAV_TABS: { id: AdminTab; label: string }[] = [
   { id: "ads", label: "Ads" },
   { id: "library", label: "Library" },
   { id: "updates", label: "Updates" },
+  { id: "codes", label: "Redemption Codes" },
   { id: "premium", label: "Premium & Limits" },
   { id: "settings", label: "Admin Settings" },
 ];
@@ -146,6 +165,15 @@ export default function AdminConsole() {
   const [updates, setUpdates] = useState<AdminUpdateRow[]>([]);
   const [usageLogs, setUsageLogs] = useState<UsageRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [redemptionCodes, setRedemptionCodes] = useState<RedemptionCodeRow[]>([]);
+  const [codeLabel, setCodeLabel] = useState("");
+  const [codeDurationDays, setCodeDurationDays] = useState(30);
+  const [codeDailyAiLimit, setCodeDailyAiLimit] = useState(15);
+  const [codeMaxDevices, setCodeMaxDevices] = useState(2);
+  const [codeAllowLibrary, setCodeAllowLibrary] = useState(true);
+  const [codeAllowCloudChat, setCodeAllowCloudChat] = useState(true);
+  const [codeHideAds, setCodeHideAds] = useState(true);
+  const [generatingCode, setGeneratingCode] = useState(false);
   const [platformSettings, setPlatformSettings] = useState<PlatformPricingSettings>(
     DEFAULT_PLATFORM_SETTINGS
   );
@@ -239,6 +267,7 @@ export default function AdminConsole() {
         usageRes,
         payRes,
         setRes,
+        codesRes,
       ] = await Promise.all([
         sb.from("profiles").select("*").order("created_at", { ascending: false }),
         sb.from("ads").select("*").order("created_at", { ascending: false }),
@@ -247,6 +276,7 @@ export default function AdminConsole() {
         sb.from("usage_logs").select("*").order("created_at", { ascending: false }).limit(500),
         sb.from("payments").select("*").order("created_at", { ascending: false }).limit(500),
         sb.from("platform_settings").select("value").eq("key", "pricing_and_limits").maybeSingle(),
+        sb.from("redemption_codes").select("*").order("created_at", { ascending: false }),
       ]);
 
       if (!usersRes.error && Array.isArray(usersRes.data)) {
@@ -274,6 +304,9 @@ export default function AdminConsole() {
           ...DEFAULT_PLATFORM_SETTINGS,
           ...(setRes.data.value as Partial<PlatformPricingSettings>),
         });
+      }
+      if (!codesRes.error && Array.isArray(codesRes.data)) {
+        setRedemptionCodes(codesRes.data as RedemptionCodeRow[]);
       }
     } finally {
       setLoadingData(false);
@@ -775,6 +808,69 @@ export default function AdminConsole() {
     }
     setUpdates((prev) => prev.filter((u) => u.id !== id));
     showToast("Update removed.");
+  };
+
+  // Generate one-time Redemption Code
+  const handleGenerateRedemptionCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (generatingCode || !adminUser) return;
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setGeneratingCode(true);
+    try {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const seg = (n: number) =>
+        Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+      const generated = `FUTIAN-${seg(4)}-${seg(4)}`;
+
+      const { data, error } = await sb
+        .from("redemption_codes")
+        .insert({
+          code: generated,
+          label: codeLabel.trim() || null,
+          duration_days: Math.max(1, codeDurationDays),
+          daily_ai_limit: Math.max(0, codeDailyAiLimit),
+          allow_library_download: codeAllowLibrary,
+          allow_cloud_chat: codeAllowCloudChat,
+          hide_ads: codeHideAds,
+          max_devices: Math.max(1, codeMaxDevices),
+          status: "active",
+          created_by: adminUser.id,
+        })
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        showToast(error?.message || "Could not generate code.");
+        return;
+      }
+      setRedemptionCodes((prev) => [data as RedemptionCodeRow, ...prev]);
+      setCodeLabel("");
+      navigator.clipboard?.writeText(generated).catch(() => {});
+      showToast(`Code ${generated} generated & copied.`);
+    } finally {
+      setGeneratingCode(false);
+    }
+  };
+
+  const handleCancelRedemptionCode = async (row: RedemptionCodeRow) => {
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    const { data, error } = await sb.rpc("futian_admin_cancel_code", {
+      p_code_id: row.id,
+    });
+    if (error || !data?.ok) {
+      showToast(error?.message || data?.error || "Could not cancel code.");
+      return;
+    }
+    setRedemptionCodes((prev) =>
+      prev.map((c) => (c.id === row.id ? { ...c, status: "cancelled" } : c))
+    );
+    showToast(
+      row.status === "redeemed"
+        ? "Code cancelled & user access revoked."
+        : "Code cancelled."
+    );
   };
 
   // Save Platform Settings (Premium fee, AI limits, Ad rates, toggles)
@@ -1838,6 +1934,191 @@ export default function AdminConsole() {
                     >
                       Remove
                     </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 6B. REDEMPTION CODES */}
+        {activeTab === "codes" && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <form
+              onSubmit={handleGenerateRedemptionCode}
+              className="liquid-glass-strong flex flex-col gap-3.5 rounded-[26px] p-5"
+            >
+              <div>
+                <h2 className="text-[17px] font-bold">Generate One-Time Code</h2>
+                <p className="text-[12.5px] text-foreground/55">
+                  Create a single-use code with custom duration and limits. Cancel anytime.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">
+                  Note / Recipient (optional)
+                </label>
+                <input
+                  type="text"
+                  value={codeLabel}
+                  onChange={(e) => setCodeLabel(e.target.value)}
+                  placeholder="e.g. Beta tester — Daniel"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Duration (Days)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={codeDurationDays}
+                    onChange={(e) => setCodeDurationDays(Number(e.target.value) || 1)}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    AI Limit / Day
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={codeDailyAiLimit}
+                    onChange={(e) => setCodeDailyAiLimit(Number(e.target.value) || 0)}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Max Devices
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={codeMaxDevices}
+                    onChange={(e) => setCodeMaxDevices(Number(e.target.value) || 1)}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-3.5 text-[13px]">
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Allow Library Downloads</span>
+                  <input
+                    type="checkbox"
+                    checked={codeAllowLibrary}
+                    onChange={(e) => setCodeAllowLibrary(e.target.checked)}
+                    className="h-4 w-4 accent-foreground"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Enable Cloud Chat Sync</span>
+                  <input
+                    type="checkbox"
+                    checked={codeAllowCloudChat}
+                    onChange={(e) => setCodeAllowCloudChat(e.target.checked)}
+                    className="h-4 w-4 accent-foreground"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Hide All Ads</span>
+                  <input
+                    type="checkbox"
+                    checked={codeHideAds}
+                    onChange={(e) => setCodeHideAds(e.target.checked)}
+                    className="h-4 w-4 accent-foreground"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={generatingCode}
+                className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+              >
+                {generatingCode ? "Generating…" : "Generate & Copy Code"}
+              </button>
+            </form>
+
+            <div className="flex flex-col gap-2.5">
+              <h2 className="px-1 text-[16px] font-bold">
+                Generated Codes ({redemptionCodes.length})
+              </h2>
+              {redemptionCodes.length === 0 ? (
+                <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
+                  No redemption codes generated yet.
+                </div>
+              ) : (
+                redemptionCodes.map((c) => (
+                  <div
+                    key={c.id}
+                    className="liquid-glass flex flex-col gap-2 rounded-[20px] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[14.5px] font-bold tracking-wider text-foreground">
+                        {c.code}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                          c.status === "active"
+                            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                            : c.status === "redeemed"
+                              ? "bg-foreground/12 text-foreground/80"
+                              : "bg-red-500/15 text-red-500"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+
+                    <p className="text-[12px] text-foreground/60">
+                      {c.duration_days}d · {c.daily_ai_limit} AI/day · {c.max_devices} devices
+                      {c.allow_library_download ? " · Library" : ""}
+                      {c.allow_cloud_chat ? " · Cloud Chat" : ""}
+                      {c.hide_ads ? " · Ad-free" : ""}
+                    </p>
+                    {c.label && (
+                      <p className="text-[12px] text-foreground/75">Note: {c.label}</p>
+                    )}
+                    {c.redeemed_by_email && (
+                      <p className="text-[12px] text-foreground/60">
+                        Redeemed by <strong>{c.redeemed_by_email}</strong>
+                        {c.expires_at
+                          ? ` · Expires ${new Date(c.expires_at).toLocaleDateString()}`
+                          : ""}
+                      </p>
+                    )}
+
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(c.code).catch(() => {});
+                          showToast(`Copied ${c.code}`);
+                        }}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/85 active:scale-95"
+                      >
+                        Copy
+                      </button>
+                      {c.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelRedemptionCode(c)}
+                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                        >
+                          {c.status === "redeemed" ? "Cancel & Revoke Access" : "Cancel Code"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
