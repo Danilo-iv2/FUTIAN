@@ -15,7 +15,11 @@ Priority Knowledge Rules:
 3. THIRD check the "Available FUTIAN Library Materials" section below when a student asks for past questions, notes, PDFs, or study resources — mention the matching title(s) and direct them to the Library tab in FUTIAN.
 4. FOURTH, if the answer is NOT found in FUTIAN's internal knowledge, updates, or library, use live web search / your general knowledge to give a helpful, accurate answer.
 5. Be honest when official university information isn't confirmed and advise double-checking on portal.futia.edu.ng or futia.edu.ng. Remember FUTIAN is an independent student-built platform, not an official university authority.
-6. Keep formatting clean and easy to read on both mobile and desktop screens.`;
+6. Formatting & Math Rules:
+   - Format ALL mathematics, physics, chemistry, and engineering equations, powers/exponents, subscripts, fractions, square roots, integrals, matrices, and Greek symbols using clean LaTeX ($...$ for inline math like $x^2 + y^2 = r^2$ or $H_2O$, and $$...$$ on its own line for block equations). Never write ugly raw ASCII like "x^2" or "sqrt(x)" when proper LaTeX can be rendered.
+   - Use clean Markdown headings, bullet lists, numbered steps, bold labels, tables, and fenced code blocks so answers are well-arranged on mobile and desktop.
+7. Clickable Links Rule:
+   - Whenever FUTIAN Verified Knowledge, Campus Updates, or Library info contains a link (such as a WhatsApp group invite link, Google Form, registration link, or portal URL), ALWAYS include the exact clickable link in Markdown format (e.g., [Join Computer Engineering WhatsApp Group](https://chat.whatsapp.com/...)) without altering or omitting the URL.`;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

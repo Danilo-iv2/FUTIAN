@@ -784,3 +784,15 @@ input[type="number"] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+/* KaTeX math inside chat bubbles: crisp scaling & safe horizontal scroll on mobile */
+.futian-md .katex-display {
+  margin: 0.65rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+.futian-md .katex {
+  font-size: 1.04em;
+  color: inherit;
+}

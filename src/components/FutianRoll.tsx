@@ -9,6 +9,7 @@ import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
 import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
 import PasswordInput from "@/components/PasswordInput";
+import ChatMessageContent from "@/components/ChatMessageContent";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
   DEFAULT_PLATFORM_SETTINGS,
@@ -4399,7 +4400,9 @@ export default function FutianRoll() {
                       <div
                         data-chat-bubble
                         data-chat-msg-id={msg.id}
-                        className={`chat-bubble-user max-w-[85%] rounded-[22px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
+                        className={`chat-bubble-user max-w-[88%] rounded-[22px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground break-words [overflow-wrap:anywhere] ${
+                          findInChatOpen && findQuery.trim() ? "whitespace-pre-wrap " : ""
+                        }${
                           isAssistant ? "rounded-bl-[6px]" : "rounded-br-[6px]"
                         }${
                           highlightedMessageId === msg.id ? " chat-bubble-pulse" : ""
@@ -4412,7 +4415,12 @@ export default function FutianRoll() {
                                 ? activeFindMatch.occurrence
                                 : null
                             )
-                          : msg.text}
+                          : (
+                              <ChatMessageContent
+                                text={msg.text}
+                                isAssistant={isAssistant}
+                              />
+                            )}
                       </div>
 
                       <div
