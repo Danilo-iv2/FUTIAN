@@ -638,16 +638,47 @@ export default function AdminConsole() {
           });
           uploadFile = compressed.file;
         }
-        const safeName = `${Date.now()}-${uploadFile.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        const { error: upErr } = await sb.storage
-          .from("library")
-          .upload(safeName, uploadFile, { upsert: false });
-        if (upErr) {
-          showToast(upErr.message || "File upload failed.");
+        const { data: sessData } = await sb.auth.getSession();
+        const accessToken = sessData?.session?.access_token;
+        if (!accessToken) {
+          showToast("Session expired. Please sign in again.");
           return;
         }
-        const { data: pub } = sb.storage.from("library").getPublicUrl(safeName);
-        fileUrl = pub.publicUrl;
+
+        const contentType = uploadFile.type || "application/octet-stream";
+        const presignRes = await fetch("/api/storage/r2-presign", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            fileName: uploadFile.name,
+            contentType,
+            folder: "library",
+          }),
+        });
+        const presignData = (await presignRes.json().catch(() => ({}))) as {
+          uploadUrl?: string;
+          publicUrl?: string;
+          error?: string;
+        };
+        if (!presignRes.ok || !presignData.uploadUrl || !presignData.publicUrl) {
+          showToast(presignData.error || "Could not prepare R2 upload.");
+          return;
+        }
+
+        const putRes = await fetch(presignData.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": contentType },
+          body: uploadFile,
+        });
+        if (!putRes.ok) {
+          showToast("Cloudflare R2 upload failed. Please try again.");
+          return;
+        }
+
+        fileUrl = presignData.publicUrl;
         fileName = uploadFile.name;
         fileSize = uploadFile.size;
       }
