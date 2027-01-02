@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
         .select("*", { count: "exact", head: true })
         .eq("service", "brevo_email")
         .gte("created_at", startOfTodayIso),
-      sb.from("profiles").select("*", { count: "exact", head: true }),
+      sb.from("profiles").select("*", { count: "exact", head: true }).neq("role", "admin"),
       sb.from("chat_sessions").select("*", { count: "exact", head: true }),
       sb.from("chat_messages").select("*", { count: "exact", head: true }),
       sb.from("library_items").select("*", { count: "exact", head: true }),

@@ -2115,6 +2115,28 @@ export default function FutianRoll() {
 
   // Load saved theme preference and signed-in user once on mount
   useEffect(() => {
+    // One-time factory reset of stale local browser data (runs once per browser)
+    try {
+      if (window.localStorage.getItem("futian-factory-reset-v1") !== "done") {
+        const keepKeys = new Set(["futian-theme", "futian-watermark"]);
+        for (let i = window.localStorage.length - 1; i >= 0; i--) {
+          const k = window.localStorage.key(i);
+          if (k && k.startsWith("futian-") && !keepKeys.has(k)) {
+            window.localStorage.removeItem(k);
+          }
+        }
+        window.sessionStorage.removeItem("futian-auth-view");
+        window.sessionStorage.removeItem("futian-active-tab");
+        window.localStorage.setItem("futian-factory-reset-v1", "done");
+        setSessions([]);
+        setMessages([]);
+        setActiveChatId(null);
+        setReadUpdateIds([]);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     try {
       const saved = window.localStorage.getItem("futian-theme");
       if (saved === "light" || saved === "dark" || saved === "system") {
@@ -2129,7 +2151,8 @@ export default function FutianRoll() {
         loadPlatformSettingsFromSupabase(),
       ]);
       setPlatformSettings(liveSettings);
-      if (!sbUser) return;
+      // Keep Admin Console sessions separate so Admin never appears as a student on "/"
+      if (!sbUser || sbUser.role === "admin") return;
       setCurrentUser(sbUser);
       const [dbChats, dbReads] = await Promise.all([
         loadUserChatsFromSupabase(sbUser.id),
