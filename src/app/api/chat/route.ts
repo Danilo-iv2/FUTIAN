@@ -136,13 +136,22 @@ export async function POST(req: Request) {
     const latestUserQuestion =
       [...sanitized].reverse().find((m) => m.role === "user")?.content ?? "";
 
+    const studentProfileQuery = [
+      latestUserQuestion,
+      body.studentContext?.department || "",
+      body.studentContext?.level ? `${body.studentContext.level} level` : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+
     // Build grounded system prompt from AI Knowledge + Published Updates + Library Catalog
     let systemPrompt = FUTIAN_SYSTEM_PROMPT;
 
     if (sb && backendSecret) {
       try {
         const { data: ctxData } = await sb.rpc("futian_retrieve_ai_context", {
-          p_query: latestUserQuestion,
+          p_query: studentProfileQuery || latestUserQuestion,
           p_secret: backendSecret,
         });
 
@@ -190,7 +199,7 @@ export async function POST(req: Request) {
       ]
         .filter(Boolean)
         .join(", ");
-      systemPrompt += `\n\nCurrent student profile context: ${details}. Tailor academic examples when helpful.`;
+      systemPrompt += `\n\n--- Active Student Profile ---\nThis signed-in student belongs to: ${details}.\nALWAYS prioritize and tailor your answer to this student's exact School, Department, and Level (e.g., their level's course rep, WhatsApp group, timetable, updates, past questions, and syllabus) unless they explicitly ask about a different department or level.`;
     }
 
     const apiKey = process.env.XAI_API_KEY;
