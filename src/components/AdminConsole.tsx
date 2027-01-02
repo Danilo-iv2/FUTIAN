@@ -25,6 +25,10 @@ import {
   type FutianUser,
 } from "@/lib/futiaSchools";
 import { uploadFileToR2 } from "@/lib/r2Client";
+import {
+  detectAttachmentType,
+  generateLibraryDescription,
+} from "@/lib/autoDescription";
 
 type AdminTab =
   | "overview"
@@ -203,7 +207,8 @@ export default function AdminConsole() {
   const [libDepts, setLibDepts] = useState<string[]>([]);
   const [libLevels, setLibLevels] = useState<string[]>([]);
   const [libTextContent, setLibTextContent] = useState("");
-  const [libFile, setLibFile] = useState<File | null>(null);
+  const [libFiles, setLibFiles] = useState<File[]>([]);
+  const [libUploadProgress, setLibUploadProgress] = useState<string | null>(null);
   const [libUploading, setLibUploading] = useState(false);
 
   // Update Post form
@@ -613,7 +618,7 @@ export default function AdminConsole() {
     }
   };
 
-  // Admin Upload to Library (images auto-compressed <= 100 KB)
+  // Admin Upload to Library (supports multiple files — PDFs, images <=100KB, videos, audio — to Cloudflare R2)
   const handleAdminLibraryUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (libUploading || !adminUser) return;
@@ -625,19 +630,44 @@ export default function AdminConsole() {
     if (!sb) return;
 
     setLibUploading(true);
+    setLibUploadProgress(null);
     try {
-      let fileUrl: string | null = null;
-      let fileName: string | null = null;
-      let fileSize: number | null = null;
+      const uploadedAttachments: {
+        name: string;
+        url: string;
+        sizeBytes: number;
+        type: "document" | "image" | "video" | "audio";
+      }[] = [];
 
-      if (libType !== "text" && libFile) {
-        const uploaded = await uploadFileToR2(libFile, "library", {
-          forceImageCompress: libType === "image",
-        });
-        fileUrl = uploaded.publicUrl;
-        fileName = uploaded.fileName;
-        fileSize = uploaded.fileSize;
+      if (libType !== "text" && libFiles.length > 0) {
+        for (let i = 0; i < libFiles.length; i++) {
+          const f = libFiles[i];
+          setLibUploadProgress(`Uploading ${i + 1}/${libFiles.length}…`);
+          const attType = detectAttachmentType(f);
+          const uploaded = await uploadFileToR2(f, "library", {
+            forceImageCompress: attType === "image",
+          });
+          uploadedAttachments.push({
+            name: uploaded.fileName,
+            url: uploaded.publicUrl,
+            sizeBytes: uploaded.fileSize,
+            type: attType,
+          });
+        }
       }
+
+      const firstFile = uploadedAttachments[0] ?? null;
+      const finalDescription =
+        libDesc.trim() ||
+        generateLibraryDescription({
+          title: libTitle.trim(),
+          materialType: libType,
+          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
+          audience: libAudience,
+          schoolCodes: libSchools,
+          departmentCodes: libDepts,
+          levels: libLevels,
+        });
 
       const primarySchool = FUTIA_SCHOOLS.find((s) => s.code === libSchools[0]);
       const primaryDept = FUTIA_SCHOOLS.flatMap((s) => s.departments).find(
@@ -651,7 +681,7 @@ export default function AdminConsole() {
         .from("library_items")
         .insert({
           title: libTitle.trim(),
-          description: libDesc.trim(),
+          description: finalDescription,
           material_type: libType,
           audience: libAudience,
           school_code: libAudience === "targeted" && libSchools[0] ? libSchools[0] : null,
@@ -662,9 +692,10 @@ export default function AdminConsole() {
           school_codes: libAudience === "targeted" && libSchools.length > 0 ? libSchools : null,
           department_codes: libAudience === "targeted" && libDepts.length > 0 ? libDepts : null,
           levels: libAudience === "targeted" && parsedLibLevels.length > 0 ? parsedLibLevels : null,
-          file_url: fileUrl,
-          file_name: fileName,
-          file_size_bytes: fileSize,
+          file_url: firstFile?.url ?? null,
+          file_name: firstFile?.name ?? null,
+          file_size_bytes: firstFile?.sizeBytes ?? null,
+          files: uploadedAttachments,
           text_content: libType === "text" ? libTextContent.trim() : null,
           uploaded_by: adminUser.id,
           uploader_name: "FUTIAN Admin",
@@ -682,15 +713,20 @@ export default function AdminConsole() {
       setLibTitle("");
       setLibDesc("");
       setLibTextContent("");
-      setLibFile(null);
+      setLibFiles([]);
       setLibSchools([]);
       setLibDepts([]);
       setLibLevels([]);
-      showToast("Published to Library.");
+      showToast(
+        uploadedAttachments.length > 1
+          ? `Published pack (${uploadedAttachments.length} files) to Library.`
+          : "Published to Library."
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Upload failed.");
     } finally {
       setLibUploading(false);
+      setLibUploadProgress(null);
     }
   };
 
@@ -1571,13 +1607,39 @@ export default function AdminConsole() {
                 placeholder="Material title"
                 className={inputClass}
               />
-              <textarea
-                rows={3}
-                value={libDesc}
-                onChange={(e) => setLibDesc(e.target.value)}
-                placeholder="Short description"
-                className={inputClass}
-              />
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[12px] font-medium text-foreground/60">
+                    Description (leave blank to auto-generate)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLibDesc(
+                        generateLibraryDescription({
+                          title: libTitle.trim(),
+                          materialType: libType,
+                          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
+                          audience: libAudience,
+                          schoolCodes: libSchools,
+                          departmentCodes: libDepts,
+                          levels: libLevels,
+                        })
+                      )
+                    }
+                    className="liquid-glass-chip cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-foreground/80 hover:text-foreground active:scale-95"
+                  >
+                    Auto-generate
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  value={libDesc}
+                  onChange={(e) => setLibDesc(e.target.value)}
+                  placeholder="Optional — auto-generated automatically if left blank"
+                  className={inputClass}
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <LiquidGlassSelect
                   label="Material Type"
@@ -1659,49 +1721,53 @@ export default function AdminConsole() {
                       </svg>
                     </span>
                     <span className="text-[13.5px] font-semibold text-foreground">
-                      {libFile ? "Change file" : "Tap to choose file to upload"}
+                      {libFiles.length > 0
+                        ? `Add more files (${libFiles.length} selected)`
+                        : "Tap to choose one or more files"}
                     </span>
                     <span className="text-[11.5px] text-foreground/55">
-                      {libType === "image"
-                        ? "Images (auto-compressed ≤ 100 KB)"
-                        : libType === "video"
-                          ? "Video files (MP4, MOV, WebM)"
-                          : libType === "audio"
-                            ? "Audio files (MP3, WAV, M4A)"
-                            : "PDF, DOCX, PPTX, XLSX, or any document"}
+                      Select multiple PDFs, images (≤ 100 KB), videos, or audio at once
                     </span>
                     <input
                       type="file"
-                      accept={
-                        libType === "image"
-                          ? "image/*"
-                          : libType === "video"
-                            ? "video/*"
-                            : libType === "audio"
-                              ? "audio/*"
-                              : ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,application/pdf"
-                      }
-                      onChange={(e) => setLibFile(e.target.files?.[0] ?? null)}
+                      multiple
+                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,image/*,video/*,audio/*,application/pdf"
+                      onChange={(e) => {
+                        const picked = Array.from(e.target.files ?? []);
+                        if (picked.length > 0) {
+                          setLibFiles((prev) => [...prev, ...picked]);
+                        }
+                        e.target.value = "";
+                      }}
                       className="sr-only"
                     />
                   </label>
-                  {libFile && (
-                    <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
-                      <span className="truncate font-medium text-foreground">
-                        {libFile.name}{" "}
-                        <span className="text-foreground/55">
-                          ({libFile.size >= 1024 * 1024
-                            ? `${(libFile.size / (1024 * 1024)).toFixed(2)} MB`
-                            : `${Math.max(1, Math.round(libFile.size / 1024))} KB`})
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setLibFile(null)}
-                        className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
-                      >
-                        Remove
-                      </button>
+                  {libFiles.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      {libFiles.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]"
+                        >
+                          <span className="truncate font-medium text-foreground">
+                            {f.name}{" "}
+                            <span className="text-foreground/55">
+                              ({f.size >= 1024 * 1024
+                                ? `${(f.size / (1024 * 1024)).toFixed(2)} MB`
+                                : `${Math.max(1, Math.round(f.size / 1024))} KB`})
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLibFiles((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -1712,7 +1778,11 @@ export default function AdminConsole() {
                 disabled={libUploading}
                 className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
               >
-                {libUploading ? "Publishing…" : "Publish to Library"}
+                {libUploading
+                  ? libUploadProgress || "Publishing…"
+                  : libFiles.length > 1
+                    ? `Publish Pack (${libFiles.length} files)`
+                    : "Publish to Library"}
               </button>
             </form>
 

@@ -16,6 +16,13 @@ export type LibraryMaterialType =
   | "video"
   | "audio";
 
+export interface LibraryAttachment {
+  name: string;
+  url: string;
+  sizeBytes?: number;
+  type: "document" | "image" | "video" | "audio";
+}
+
 export interface LibraryItem {
   id: string;
   title: string;
@@ -35,6 +42,7 @@ export interface LibraryItem {
   fileUrl?: string;
   fileName?: string;
   fileSize?: string;
+  files?: LibraryAttachment[];
   textContent?: string;
   createdAt: number;
 }
@@ -879,6 +887,50 @@ export default function LibraryView({
                     </span>
                   </div>
                 </div>
+
+                {/* Multi-file pack list when more than 1 file is attached */}
+                {renderedItem.files && renderedItem.files.length > 1 && (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-foreground/50">
+                      Included Files ({renderedItem.files.length})
+                    </p>
+                    {renderedItem.files.map((att, idx) => (
+                      <div
+                        key={`${att.url}-${idx}`}
+                        className="flex items-center justify-between gap-2.5 rounded-[16px] border border-border-subtle bg-foreground/[0.03] px-3.5 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="liquid-glass-chip flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground/80">
+                            {renderMaterialIcon(att.type)}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-foreground">
+                              {att.name}
+                            </p>
+                            {typeof att.sizeBytes === "number" && att.sizeBytes > 0 && (
+                              <p className="text-[11px] text-foreground/50">
+                                {att.sizeBytes >= 1024 * 1024
+                                  ? `${(att.sizeBytes / (1024 * 1024)).toFixed(2)} MB`
+                                  : `${Math.max(1, Math.round(att.sizeBytes / 1024))} KB`}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {canDownload && (
+                          <a
+                            href={att.url}
+                            download={att.name}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="liquid-glass-chip shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-foreground active:scale-95"
+                          >
+                            Download
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border-subtle px-5 py-3.5">
@@ -894,7 +946,24 @@ export default function LibraryView({
                 {canDownload ? (
                   <button
                     type="button"
-                    onClick={() => handleDownload(renderedItem)}
+                    onClick={() => {
+                      if (renderedItem.files && renderedItem.files.length > 1) {
+                        renderedItem.files.forEach((att, idx) => {
+                          window.setTimeout(() => {
+                            const a = document.createElement("a");
+                            a.href = att.url;
+                            a.download = att.name;
+                            a.target = "_blank";
+                            a.rel = "noopener noreferrer";
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                          }, idx * 250);
+                        });
+                      } else {
+                        handleDownload(renderedItem);
+                      }
+                    }}
                     className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95"
                   >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -902,7 +971,11 @@ export default function LibraryView({
                       <polyline points="7 10 12 15 17 10" />
                       <line x1="12" y1="15" x2="12" y2="3" />
                     </svg>
-                    <span>Download</span>
+                    <span>
+                      {renderedItem.files && renderedItem.files.length > 1
+                        ? `Download All (${renderedItem.files.length})`
+                        : "Download"}
+                    </span>
                   </button>
                 ) : (
                   <button

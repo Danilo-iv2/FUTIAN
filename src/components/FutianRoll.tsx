@@ -762,6 +762,7 @@ export default function FutianRoll() {
                 : "Admin") as LibraryItem["uploaderRole"],
               fileUrl: row.file_url ?? undefined,
               fileName: row.file_name ?? undefined,
+              files: Array.isArray(row.files) ? row.files : undefined,
               textContent: row.text_content ?? undefined,
               createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
             }))
