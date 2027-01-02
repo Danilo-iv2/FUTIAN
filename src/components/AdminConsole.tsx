@@ -3459,233 +3459,273 @@ export default function AdminConsole() {
           </div>
         )}
 
-        {/* 7. PREMIUM FEE & PLATFORM LIMITS */}
+        {/* 7. PREMIUM FEE & PLATFORM LIMITS + SEPARATE AD CENTER PRICING */}
         {activeTab === "premium" && (
-          <form
-            onSubmit={handleSavePlatformSettings}
-            className="liquid-glass-strong mx-auto flex max-w-[680px] flex-col gap-4 rounded-[26px] p-5 sm:p-6"
-          >
-            <div>
-              <h2 className="text-[18px] font-bold">Premium Fee &amp; Platform Limits</h2>
-              <p className="text-[13px] text-foreground/55">
-                Changes apply live across FUTIAN immediately after saving.
-              </p>
-            </div>
+          <div className="mx-auto flex max-w-[680px] flex-col gap-5">
+            {/* CARD 1: PREMIUM FEE & PLATFORM LIMITS */}
+            <form
+              onSubmit={handleSavePlatformSettings}
+              className="liquid-glass-strong flex flex-col gap-4 rounded-[26px] p-5 sm:p-6"
+            >
+              <div>
+                <h2 className="text-[18px] font-bold">Premium Fee &amp; Platform Limits</h2>
+                <p className="text-[13px] text-foreground/55">
+                  Student subscription price, daily AI &amp; download limits, and device caps.
+                </p>
+              </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Premium Fee (₦ Naira)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.premiumFeeNgn}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      premiumFeeNgn: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Premium Duration (Days)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={platformSettings.premiumDays}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      premiumDays: Number(e.target.value) || 30,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Guest AI Questions / Day
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.guestDailyAiLimit}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      guestDailyAiLimit: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Free Signed-Up AI Questions / Day
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.freeDailyAiLimit}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      freeDailyAiLimit: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Premium AI Questions / Day
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={platformSettings.premiumDailyAiLimit}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      premiumDailyAiLimit: Number(e.target.value) || 15,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Free Signed-Up Library Downloads / Day
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.freeDailyDownloadLimit}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      freeDailyDownloadLimit: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Max Active Devices / Account
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={platformSettings.maxDevices}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      maxDevices: Number(e.target.value) || 2,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Sidebar Card Ad Rate (₦ / day)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.sidebarAdRateNgn}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      sidebarAdRateNgn: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Post-Welcome Modal Ad Rate (₦ / day)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={platformSettings.welcomeModalAdRateNgn}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      welcomeModalAdRateNgn: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/65">
-                  Both Slots Bundle Discount (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={platformSettings.bothSlotsDiscountPct ?? 10}
-                  onChange={(e) =>
-                    setPlatformSettings((p) => ({
-                      ...p,
-                      bothSlotsDiscountPct: Math.min(50, Math.max(0, Number(e.target.value) || 0)),
-                    }))
-                  }
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
-              {[
-                {
-                  key: "libraryDownloadPremiumOnly" as const,
-                  label: "Library downloads require Premium (free users can browse only)",
-                },
-                {
-                  key: "hideAdsForPremium" as const,
-                  label: "Hide all Ads for Premium users",
-                },
-              ].map((row) => (
-                <label
-                  key={row.key}
-                  className="flex cursor-pointer items-center justify-between gap-3 text-[13.5px]"
-                >
-                  <span>{row.label}</span>
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Premium Fee (₦ Naira)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={platformSettings[row.key]}
+                    type="number"
+                    min={0}
+                    value={platformSettings.premiumFeeNgn}
                     onChange={(e) =>
                       setPlatformSettings((p) => ({
                         ...p,
-                        [row.key]: e.target.checked,
+                        premiumFeeNgn: Number(e.target.value) || 0,
                       }))
                     }
-                    className="h-4 w-4 accent-foreground"
+                    className={inputClass}
                   />
-                </label>
-              ))}
-            </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Premium Duration (Days)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={platformSettings.premiumDays}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        premiumDays: Number(e.target.value) || 30,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Guest AI Questions / Day
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={platformSettings.guestDailyAiLimit}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        guestDailyAiLimit: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Free Signed-Up AI Questions / Day
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={platformSettings.freeDailyAiLimit}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        freeDailyAiLimit: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Premium AI Questions / Day
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={platformSettings.premiumDailyAiLimit}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        premiumDailyAiLimit: Number(e.target.value) || 15,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Free Signed-Up Library Downloads / Day
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={platformSettings.freeDailyDownloadLimit}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        freeDailyDownloadLimit: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1 sm:col-span-2">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Max Active Devices / Account
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={platformSettings.maxDevices}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        maxDevices: Number(e.target.value) || 2,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
 
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+              <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                {[
+                  {
+                    key: "libraryDownloadPremiumOnly" as const,
+                    label: "Library downloads require Premium (free users can browse only)",
+                  },
+                  {
+                    key: "hideAdsForPremium" as const,
+                    label: "Hide all Ads for Premium users",
+                  },
+                ].map((row) => (
+                  <label
+                    key={row.key}
+                    className="flex cursor-pointer items-center justify-between gap-3 text-[13.5px]"
+                  >
+                    <span>{row.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={platformSettings[row.key]}
+                      onChange={(e) =>
+                        setPlatformSettings((p) => ({
+                          ...p,
+                          [row.key]: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 accent-foreground"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+              >
+                {savingSettings ? "Saving…" : "Save Premium & Limits"}
+              </button>
+            </form>
+
+            {/* CARD 2: AD CENTER PRICING & DISCOUNTS */}
+            <form
+              onSubmit={handleSavePlatformSettings}
+              className="liquid-glass-strong flex flex-col gap-4 rounded-[26px] p-5 sm:p-6"
             >
-              {savingSettings ? "Saving…" : "Save Premium & Limits"}
-            </button>
-          </form>
+              <div>
+                <h2 className="text-[18px] font-bold">Ad Center Pricing &amp; Discounts</h2>
+                <p className="text-[13px] text-foreground/55">
+                  Daily rates charged to advertisers on FUTIAN Ad Center. Updates apply live immediately.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Sidebar Card Ad Rate (₦ / day)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={platformSettings.sidebarAdRateNgn}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        sidebarAdRateNgn: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Post-Welcome Modal Ad Rate (₦ / day)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={platformSettings.welcomeModalAdRateNgn}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        welcomeModalAdRateNgn: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1 sm:col-span-2">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Both Slots Bundle Discount (%) — set 0 for no discount
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={platformSettings.bothSlotsDiscountPct ?? 10}
+                    onChange={(e) =>
+                      setPlatformSettings((p) => ({
+                        ...p,
+                        bothSlotsDiscountPct: Math.min(50, Math.max(0, Number(e.target.value) || 0)),
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4 py-3 text-[12.5px] text-foreground/70">
+                <span className="font-semibold text-foreground">Live Daily Rates Preview: </span>
+                Sidebar ₦{Number(platformSettings.sidebarAdRateNgn || 0).toLocaleString()}/day ·
+                Modal ₦{Number(platformSettings.welcomeModalAdRateNgn || 0).toLocaleString()}/day ·
+                Both Slots ₦
+                {Math.round(
+                  (Number(platformSettings.sidebarAdRateNgn || 0) +
+                    Number(platformSettings.welcomeModalAdRateNgn || 0)) *
+                    (1 - Number(platformSettings.bothSlotsDiscountPct ?? 10) / 100)
+                ).toLocaleString()}
+                /day
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+              >
+                {savingSettings ? "Saving…" : "Save Ad Pricing"}
+              </button>
+            </form>
+          </div>
         )}
 
         {/* 8. ADMIN SETTINGS */}
