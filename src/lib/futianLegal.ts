@@ -76,7 +76,7 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
       {
         heading: "4. Storage, Control & Data Deletion",
         body:
-          "You remain in full control of your data. From Settings and More, you can edit your profile at any time, export or delete your chat history, or permanently delete your account. Currently, account and chat data are stored locally on your device until cloud sync is enabled.",
+          "You remain in full control of your data. From Settings and More, you can edit your profile at any time, export or delete your chat history, or permanently delete your account. Signed-in student profiles, chat history, and update read status are stored securely in Supabase Cloud.",
       },
       {
         heading: "5. Policy Updates & Contact",

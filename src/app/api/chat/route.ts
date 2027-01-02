@@ -15,6 +15,26 @@ Guidelines:
 
 export async function POST(req: Request) {
   try {
+    const rawBody = await req.text();
+
+    // Forward to Railway backend when configured
+    const railwayUrl = process.env.RAILWAY_API_URL?.replace(/\/$/, "");
+    if (railwayUrl) {
+      try {
+        const railwayRes = await fetch(`${railwayUrl}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: rawBody,
+        });
+        const railwayData = await railwayRes.json().catch(() => ({}));
+        if (railwayRes.ok && railwayData?.reply) {
+          return NextResponse.json(railwayData);
+        }
+      } catch (e) {
+        console.warn("Railway chat fallback to direct xAI:", e);
+      }
+    }
+
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
@@ -23,7 +43,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as {
+    const body = JSON.parse(rawBody || "{}") as {
       messages?: IncomingMessage[];
       studentContext?: {
         school?: string;

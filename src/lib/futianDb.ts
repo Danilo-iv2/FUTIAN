@@ -1,0 +1,427 @@
+import { getSupabaseBrowserClient } from "@/lib/supabase";
+import {
+  calculateAgeFromDob,
+  type FutianUser,
+} from "@/lib/futiaSchools";
+
+export interface DbChatMessage {
+  id: string;
+  text: string;
+  role?: "user" | "assistant";
+}
+
+export interface DbChatSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  updatedAt: number;
+  messages: DbChatMessage[];
+}
+
+export interface SignUpPayload {
+  surname: string;
+  firstName: string;
+  middleName: string;
+  email: string;
+  dateOfBirth: string; // YYYY-MM-DD
+  admissionYear: number;
+  level: number;
+  schoolCode: string;
+  schoolName: string;
+  departmentCode: string;
+  departmentName: string;
+  regNumber: string;
+  password: string;
+}
+
+function parseAgeFromIso(iso?: string | null): number {
+  if (!iso) return 0;
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return 0;
+  return calculateAgeFromDob(d, m, y);
+}
+
+export function mapProfileRowToUser(row: Record<string, unknown>): FutianUser {
+  const dob = typeof row.date_of_birth === "string" ? row.date_of_birth : undefined;
+  const firstName = String(row.first_name ?? "");
+  const middleName = String(row.middle_name ?? "");
+  return {
+    id: String(row.id ?? ""),
+    surname: String(row.surname ?? ""),
+    firstName,
+    middleName,
+    otherNames: `${firstName} ${middleName}`.trim(),
+    dateOfBirth: dob,
+    age: parseAgeFromIso(dob),
+    email: String(row.email ?? ""),
+    admissionYear: Number(row.admission_year ?? 2023),
+    level: Number(row.level ?? 100),
+    schoolCode: String(row.school_code ?? ""),
+    schoolName: String(row.school_name ?? ""),
+    departmentCode: String(row.department_code ?? ""),
+    departmentName: String(row.department_name ?? ""),
+    regNumber: String(row.reg_number ?? ""),
+    password: "",
+    createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+  };
+}
+
+export async function fetchCurrentSupabaseUser(): Promise<FutianUser | null> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return null;
+
+  const { data: sessionData } = await sb.auth.getSession();
+  const authUser = sessionData?.session?.user;
+  if (!authUser) return null;
+
+  const { data: profile, error } = await sb
+    .from("profiles")
+    .select("*")
+    .eq("id", authUser.id)
+    .maybeSingle();
+
+  if (error || !profile) return null;
+  return mapProfileRowToUser(profile as Record<string, unknown>);
+}
+
+export async function signUpWithSupabase(
+  payload: SignUpPayload
+): Promise<{ user?: FutianUser; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
+    return { error: "Database connection is not configured." };
+  }
+
+  const cleanEmail = payload.email.trim().toLowerCase();
+  const cleanReg = payload.regNumber.trim().toUpperCase();
+
+  // Check email and reg number availability first
+  const { data: avail } = await sb.rpc("futian_check_availability", {
+    p_email: cleanEmail,
+    p_reg_number: cleanReg,
+  });
+  if (avail?.emailTaken) {
+    return { error: "An account with this email already exists. Please log in." };
+  }
+  if (avail?.regNumberTaken) {
+    return { error: "This Reg Number is already registered to another account." };
+  }
+
+  // Create Supabase Auth user (auto-confirmed via DB trigger — NO OTP on sign up)
+  const { data: signUpData, error: signUpErr } = await sb.auth.signUp({
+    email: cleanEmail,
+    password: payload.password,
+  });
+
+  if (signUpErr) {
+    return { error: signUpErr.message || "Could not create account." };
+  }
+
+  let userId = signUpData.user?.id;
+  if (!signUpData.session) {
+    // Sign in immediately so RLS allows inserting the profile row
+    const { data: signInData, error: signInErr } = await sb.auth.signInWithPassword({
+      email: cleanEmail,
+      password: payload.password,
+    });
+    if (signInErr) {
+      return {
+        error:
+          signInErr.message ||
+          "Account created, but automatic sign-in failed. Please log in.",
+      };
+    }
+    userId = signInData.user?.id;
+  }
+
+  if (!userId) {
+    return { error: "Account creation failed. Please try again." };
+  }
+
+  const { data: profileRow, error: profileErr } = await sb
+    .from("profiles")
+    .upsert(
+      {
+        id: userId,
+        email: cleanEmail,
+        surname: payload.surname.trim(),
+        first_name: payload.firstName.trim(),
+        middle_name: payload.middleName.trim(),
+        date_of_birth: payload.dateOfBirth,
+        admission_year: payload.admissionYear,
+        level: payload.level,
+        school_code: payload.schoolCode,
+        school_name: payload.schoolName,
+        department_code: payload.departmentCode,
+        department_name: payload.departmentName,
+        reg_number: cleanReg,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" }
+    )
+    .select("*")
+    .single();
+
+  if (profileErr || !profileRow) {
+    return {
+      error:
+        profileErr?.message ||
+        "Account created, but failed to save student profile.",
+    };
+  }
+
+  return { user: mapProfileRowToUser(profileRow as Record<string, unknown>) };
+}
+
+export async function signInWithSupabase(
+  email: string,
+  password: string
+): Promise<{ user?: FutianUser; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
+    return { error: "Database connection is not configured." };
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
+
+  if (error || !data.user) {
+    return { error: "Incorrect email or password." };
+  }
+
+  const { data: profile, error: profErr } = await sb
+    .from("profiles")
+    .select("*")
+    .eq("id", data.user.id)
+    .maybeSingle();
+
+  if (profErr || !profile) {
+    return { error: "Student profile not found. Please contact support." };
+  }
+
+  return { user: mapProfileRowToUser(profile as Record<string, unknown>) };
+}
+
+export async function signOutFromSupabase(): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb.auth.signOut();
+}
+
+export async function updateProfileInSupabase(
+  user: FutianUser
+): Promise<{ user?: FutianUser; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
+    return { error: "Database connection is not configured." };
+  }
+
+  const cleanEmail = user.email.trim().toLowerCase();
+  const { data: row, error } = await sb
+    .from("profiles")
+    .update({
+      email: cleanEmail,
+      surname: user.surname.trim(),
+      first_name: (user.firstName || "").trim(),
+      middle_name: (user.middleName || "").trim(),
+      date_of_birth: user.dateOfBirth,
+      admission_year: user.admissionYear,
+      level: user.level,
+      school_code: user.schoolCode,
+      school_name: user.schoolName,
+      department_code: user.departmentCode,
+      department_name: user.departmentName,
+      reg_number: user.regNumber.trim().toUpperCase(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", user.id)
+    .select("*")
+    .single();
+
+  if (error || !row) {
+    if (error?.message?.toLowerCase().includes("reg_number")) {
+      return { error: "That Reg Number is already in use by another account." };
+    }
+    if (error?.message?.toLowerCase().includes("email")) {
+      return { error: "That email is already in use by another account." };
+    }
+    return { error: error?.message || "Could not update profile." };
+  }
+
+  return { user: mapProfileRowToUser(row as Record<string, unknown>) };
+}
+
+export async function changePasswordInSupabase(
+  email: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return { ok: false, error: "Database connection is not configured." };
+
+  // Verify current password first
+  const { error: verifyErr } = await sb.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password: currentPassword,
+  });
+  if (verifyErr) {
+    return { ok: false, error: "Current password is incorrect." };
+  }
+
+  const { error: updateErr } = await sb.auth.updateUser({
+    password: newPassword,
+  });
+  if (updateErr) {
+    return { ok: false, error: updateErr.message || "Failed to update password." };
+  }
+
+  return { ok: true };
+}
+
+export async function deleteOwnAccountInSupabase(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return { ok: false, error: "Database connection is not configured." };
+
+  const { error } = await sb.rpc("futian_delete_own_account");
+  if (error) {
+    return { ok: false, error: error.message || "Could not delete account." };
+  }
+  await sb.auth.signOut().catch(() => {});
+  return { ok: true };
+}
+
+export async function loadUserChatsFromSupabase(
+  userId: string
+): Promise<DbChatSession[]> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return [];
+
+  const [sessionsRes, messagesRes] = await Promise.all([
+    sb
+      .from("chat_sessions")
+      .select("id, title, pinned, updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false }),
+    sb
+      .from("chat_messages")
+      .select("id, session_id, role, content, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  if (sessionsRes.error || !Array.isArray(sessionsRes.data)) return [];
+
+  const msgsBySession = new Map<string, DbChatMessage[]>();
+  if (!messagesRes.error && Array.isArray(messagesRes.data)) {
+    for (const row of messagesRes.data) {
+      const sid = String(row.session_id);
+      const list = msgsBySession.get(sid) ?? [];
+      list.push({
+        id: String(row.id),
+        role: row.role === "assistant" ? "assistant" : "user",
+        text: String(row.content ?? ""),
+      });
+      msgsBySession.set(sid, list);
+    }
+  }
+
+  return sessionsRes.data.map((s) => ({
+    id: String(s.id),
+    title: String(s.title ?? "Untitled chat"),
+    pinned: Boolean(s.pinned),
+    updatedAt: s.updated_at ? new Date(String(s.updated_at)).getTime() : Date.now(),
+    messages: msgsBySession.get(String(s.id)) ?? [],
+  }));
+}
+
+export async function upsertChatSessionInSupabase(
+  userId: string,
+  session: { id: string; title: string; pinned: boolean }
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb.from("chat_sessions").upsert(
+    {
+      id: session.id,
+      user_id: userId,
+      title: session.title,
+      pinned: session.pinned,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "id" }
+  );
+}
+
+export async function insertChatMessageInSupabase(
+  userId: string,
+  sessionId: string,
+  message: DbChatMessage
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb.from("chat_messages").insert({
+    id: message.id,
+    session_id: sessionId,
+    user_id: userId,
+    role: message.role === "assistant" ? "assistant" : "user",
+    content: message.text,
+  });
+}
+
+export async function updateChatMessageInSupabase(
+  messageId: string,
+  content: string
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb
+    .from("chat_messages")
+    .update({ content })
+    .eq("id", messageId);
+}
+
+export async function deleteChatSessionInSupabase(
+  sessionId: string
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb.from("chat_sessions").delete().eq("id", sessionId);
+}
+
+export async function deleteAllUserChatsInSupabase(
+  userId: string
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb.from("chat_sessions").delete().eq("user_id", userId);
+}
+
+export async function loadUserReadUpdatesFromSupabase(
+  userId: string
+): Promise<string[]> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from("update_reads")
+    .select("update_id")
+    .eq("user_id", userId);
+  if (error || !Array.isArray(data)) return [];
+  return data.map((r) => String(r.update_id));
+}
+
+export async function markUpdateReadInSupabase(
+  userId: string,
+  updateId: string
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return;
+  await sb
+    .from("update_reads")
+    .upsert({ user_id: userId, update_id: updateId }, { onConflict: "user_id,update_id" });
+}

@@ -5,6 +5,10 @@ import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LegalModal from "@/components/LegalModal";
 import type { LegalDocType } from "@/lib/futianLegal";
 import {
+  signInWithSupabase,
+  signUpWithSupabase,
+} from "@/lib/futianDb";
+import {
   DOB_MONTHS,
   FUTIA_SCHOOLS,
   STUDENT_LEVELS,
@@ -85,6 +89,7 @@ export default function AuthPage({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const admissionYears = useMemo(() => getAvailableAdmissionYears(), []);
 
@@ -161,8 +166,9 @@ export default function AuthPage({
     onModeChange?.(next);
   };
 
-  const handleSendResetCode = (e: React.FormEvent) => {
+  const handleSendResetCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     setInfoMessage(null);
 
@@ -173,39 +179,74 @@ export default function AuthPage({
     }
 
     const normalized = forgotEmail.trim().toLowerCase();
-    const accounts = loadStoredAccounts();
-    const exists = accounts.some((a) => a.email.toLowerCase() === normalized);
-    if (!exists) {
-      setError("No account found with this email.");
-      return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalized }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setError(data.error || "Could not send verification code.");
+        return;
+      }
+      setGeneratedCode("sent");
+      setCodeInput("");
+      setForgotStep("code");
+      setInfoMessage(
+        data.message || `A 6-digit verification code has been sent to ${normalized}.`
+      );
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    setGeneratedCode(code);
-    setCodeInput("");
-    setForgotStep("code");
-    setInfoMessage(`Verification code sent (local preview code: ${code})`);
   };
 
-  const handleVerifyResetCode = (e: React.FormEvent) => {
+  const handleVerifyResetCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
-    if (codeInput.trim().length !== 6) {
+    const cleanCode = codeInput.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
       setError("Please enter the 6-digit verification code.");
       return;
     }
-    if (codeInput.trim() !== generatedCode) {
-      setError("Invalid verification code. Please check and try again.");
-      return;
-    }
 
-    setInfoMessage(null);
-    setForgotStep("reset");
+    const normalized = forgotEmail.trim().toLowerCase();
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalized, code: cleanCode }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setError(data.error || "Invalid or expired verification code.");
+        return;
+      }
+      setInfoMessage(null);
+      setForgotStep("reset");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleCompletePasswordReset = (e: React.FormEvent) => {
+  const handleCompletePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
     const passErr = validatePassword(resetPassword);
@@ -219,26 +260,45 @@ export default function AuthPage({
     }
 
     const normalized = forgotEmail.trim().toLowerCase();
-    const accounts = loadStoredAccounts();
-    const updated = accounts.map((a) =>
-      a.email.toLowerCase() === normalized ? { ...a, password: resetPassword } : a
-    );
-    saveStoredAccounts(updated);
+    const cleanCode = codeInput.replace(/\D/g, "");
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: normalized,
+          code: cleanCode,
+          newPassword: resetPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setError(data.error || "Could not reset password. Request a new code.");
+        return;
+      }
 
-    const activeUser = loadCurrentUser();
-    if (activeUser && activeUser.email.toLowerCase() === normalized) {
-      saveCurrentUser({ ...activeUser, password: resetPassword });
+      setLoginEmail(normalized);
+      setLoginPassword("");
+      setResetPassword("");
+      setResetConfirmPassword("");
+      setCodeInput("");
+      setMode("login");
+      onModeChange?.("login");
+      setInfoMessage("Password reset successfully. You can now log in.");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-
-    setLoginEmail(normalized);
-    setLoginPassword("");
-    setMode("login");
-    onModeChange?.("login");
-    setInfoMessage("Password reset successfully. You can now log in.");
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
     const emailErr = validateEmail(loginEmail);
@@ -251,27 +311,27 @@ export default function AuthPage({
       return;
     }
 
-    const accounts = loadStoredAccounts();
-    const normalizedEmail = loginEmail.trim().toLowerCase();
-    const matched = accounts.find(
-      (a) => a.email.toLowerCase() === normalizedEmail
-    );
-
-    if (!matched) {
-      setError("No account found with this email. Please sign up first.");
-      return;
+    setSubmitting(true);
+    try {
+      const { user, error: loginErr } = await signInWithSupabase(
+        loginEmail,
+        loginPassword
+      );
+      if (loginErr || !user) {
+        setError(loginErr || "Incorrect email or password.");
+        return;
+      }
+      onAuthSuccess(user);
+    } catch {
+      setError("Could not log in right now. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-    if (matched.password !== loginPassword) {
-      setError("Incorrect password. Please try again.");
-      return;
-    }
-
-    saveCurrentUser(matched);
-    onAuthSuccess(matched);
   };
 
-  const handleSignupSubmit = (e: React.FormEvent) => {
+  const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
     const cleanSurname = surname.trim();
@@ -371,44 +431,37 @@ export default function AuthPage({
 
     const fullRegNumber = `${admissionYear.slice(-2)}/${selectedSchool.code}/${selectedDepartment.code}/${formattedSuffix}`;
     const normalizedEmail = email.trim().toLowerCase();
-    const accounts = loadStoredAccounts();
+    const isoDob = `${dobYear}-${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`;
 
-    if (accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-      setError("An account with this email already exists. Try logging in instead.");
-      return;
+    setSubmitting(true);
+    try {
+      const { user, error: signUpErr } = await signUpWithSupabase({
+        surname: cleanSurname,
+        firstName: cleanFirstName,
+        middleName: cleanMiddleName,
+        email: normalizedEmail,
+        dateOfBirth: isoDob,
+        admissionYear: Number(admissionYear),
+        level: Number(level),
+        schoolCode: selectedSchool.code,
+        schoolName: selectedSchool.name,
+        departmentCode: selectedDepartment.code,
+        departmentName: selectedDepartment.name,
+        regNumber: fullRegNumber,
+        password,
+      });
+
+      if (signUpErr || !user) {
+        setError(signUpErr || "Could not create account. Please try again.");
+        return;
+      }
+
+      onAuthSuccess(user);
+    } catch {
+      setError("Network error while creating account. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-
-    if (accounts.some((a) => a.regNumber.toLowerCase() === fullRegNumber.toLowerCase())) {
-      setError("An account with this registration number already exists.");
-      return;
-    }
-
-    const newUser: FutianUser = {
-      id:
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      surname: cleanSurname,
-      firstName: cleanFirstName,
-      middleName: cleanMiddleName,
-      otherNames: cleanOtherNames,
-      dateOfBirth: `${dobYear}-${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`,
-      age: computedAge,
-      email: normalizedEmail,
-      admissionYear: Number(admissionYear),
-      level: Number(level),
-      schoolCode: selectedSchool.code,
-      schoolName: selectedSchool.name,
-      departmentCode: selectedDepartment.code,
-      departmentName: selectedDepartment.name,
-      regNumber: fullRegNumber,
-      password,
-      createdAt: Date.now(),
-    };
-
-    saveStoredAccounts([...accounts, newUser]);
-    saveCurrentUser(newUser);
-    onAuthSuccess(newUser);
   };
 
   const inputClass =

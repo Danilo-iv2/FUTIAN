@@ -10,6 +10,20 @@ import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
+  changePasswordInSupabase,
+  deleteAllUserChatsInSupabase,
+  deleteChatSessionInSupabase,
+  deleteOwnAccountInSupabase,
+  fetchCurrentSupabaseUser,
+  insertChatMessageInSupabase,
+  loadUserChatsFromSupabase,
+  loadUserReadUpdatesFromSupabase,
+  markUpdateReadInSupabase,
+  signOutFromSupabase,
+  updateChatMessageInSupabase,
+  upsertChatSessionInSupabase,
+} from "@/lib/futianDb";
+import {
   FUTIAN_INDEPENDENT_DISCLAIMER,
   type LegalDocType,
 } from "@/lib/futianLegal";
@@ -815,6 +829,9 @@ export default function FutianRoll() {
               : s
           )
         );
+        if (currentUser) {
+          void insertChatMessageInSupabase(currentUser.id, chatId, aiMsg);
+        }
       } catch {
         const errMsg: ChatMessage = {
           id: `ai-err-${Date.now()}`,
@@ -855,18 +872,24 @@ export default function FutianRoll() {
     },
     [activeChatId, aiLoading, messages, requestAiReply]
   );
-  const handleMarkUpdateRead = useCallback((id: string) => {
-    setReadUpdateIds((prev) => {
-      if (prev.includes(id)) return prev;
-      const next = [...prev, id];
-      try {
-        window.localStorage.setItem("futian-read-updates", JSON.stringify(next));
-      } catch {
-        // ignore storage errors
+  const handleMarkUpdateRead = useCallback(
+    (id: string) => {
+      setReadUpdateIds((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [...prev, id];
+        try {
+          window.localStorage.setItem("futian-read-updates", JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+      if (currentUser) {
+        void markUpdateReadInSupabase(currentUser.id, id);
       }
-      return next;
-    });
-  }, []);
+    },
+    [currentUser]
+  );
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthViewMode>("login");
   const [secCurrentPass, setSecCurrentPass] = useState("");
@@ -1337,9 +1360,21 @@ export default function FutianRoll() {
     setPrompt("");
 
     if (targetChatId) {
+      if (currentUser) {
+        const sessionTitle =
+          sessions.find((s) => s.id === targetChatId)?.title || makeChatTitle(trimmed);
+        void (async () => {
+          await upsertChatSessionInSupabase(currentUser.id, {
+            id: targetChatId!,
+            title: sessionTitle,
+            pinned: isChatPinned,
+          });
+          await insertChatMessageInSupabase(currentUser.id, targetChatId!, newMsg);
+        })();
+      }
       void requestAiReply(targetChatId, nextMessages);
     }
-  }, [activeChatId, aiLoading, isChatPinned, messages, requestAiReply, stopListening]);
+  }, [activeChatId, aiLoading, currentUser, isChatPinned, messages, requestAiReply, sessions, stopListening]);
 
   const handleCopyMessage = useCallback((msg: ChatMessage) => {
     const finishCopied = () => {
@@ -1415,10 +1450,13 @@ export default function FutianRoll() {
             : s
         )
       );
+      if (currentUser) {
+        void updateChatMessageInSupabase(editingMessage.id, trimmed);
+      }
     }
     setEditingMessage(null);
     setEditDraft("");
-  }, [activeChatId, editingMessage, editDraft, messages]);
+  }, [activeChatId, currentUser, editingMessage, editDraft, messages]);
 
   useEffect(() => {
     return () => {
@@ -1874,15 +1912,31 @@ export default function FutianRoll() {
 
   const handleTogglePinChat = useCallback(
     (chatId: string) => {
+      let nextPinned = false;
+      let targetTitle = "Chat";
       setSessions((prev) =>
-        prev.map((s) => (s.id === chatId ? { ...s, pinned: !s.pinned } : s))
+        prev.map((s) => {
+          if (s.id === chatId) {
+            nextPinned = !s.pinned;
+            targetTitle = s.title;
+            return { ...s, pinned: nextPinned };
+          }
+          return s;
+        })
       );
       if (chatId === activeChatId) {
         setIsChatPinned((prev) => !prev);
       }
+      if (currentUser) {
+        void upsertChatSessionInSupabase(currentUser.id, {
+          id: chatId,
+          title: targetTitle,
+          pinned: nextPinned,
+        });
+      }
       setHistoryMenuChatId(null);
     },
-    [activeChatId]
+    [activeChatId, currentUser]
   );
 
   const handleOpenRenameChat = useCallback((session: ChatSession) => {
@@ -1899,20 +1953,30 @@ export default function FutianRoll() {
     setSessions((prev) =>
       prev.map((s) => (s.id === renamingChat.id ? { ...s, title: trimmed } : s))
     );
+    if (currentUser) {
+      void upsertChatSessionInSupabase(currentUser.id, {
+        id: renamingChat.id,
+        title: trimmed,
+        pinned: renamingChat.pinned,
+      });
+    }
     setRenamingChat(null);
     setRenameDraft("");
-  }, [renameDraft, renamingChat]);
+  }, [currentUser, renameDraft, renamingChat]);
 
   const handleConfirmDeleteChat = useCallback(() => {
     if (!deletingChat) return;
     const targetId = deletingChat.id;
     setSessions((prev) => prev.filter((s) => s.id !== targetId));
+    if (currentUser) {
+      void deleteChatSessionInSupabase(targetId);
+    }
     if (targetId === activeChatId) {
       startNewChat();
     }
     setDeletingChat(null);
     setHistoryMenuChatId(null);
-  }, [activeChatId, deletingChat, startNewChat]);
+  }, [activeChatId, currentUser, deletingChat, startNewChat]);
 
   const handleCloseHistory = useCallback(() => {
     setHistoryMenuChatId(null);
@@ -1997,7 +2061,21 @@ export default function FutianRoll() {
     } catch {
       // ignore storage errors
     }
-    setCurrentUser(loadCurrentUser());
+    void (async () => {
+      const sbUser = await fetchCurrentSupabaseUser();
+      if (!sbUser) return;
+      setCurrentUser(sbUser);
+      const [dbChats, dbReads] = await Promise.all([
+        loadUserChatsFromSupabase(sbUser.id),
+        loadUserReadUpdatesFromSupabase(sbUser.id),
+      ]);
+      if (dbChats.length > 0) {
+        setSessions(dbChats);
+      }
+      if (dbReads.length > 0) {
+        setReadUpdateIds((prev) => Array.from(new Set([...prev, ...dbReads])));
+      }
+    })();
     try {
       const rawNotifs = window.localStorage.getItem("futian-notifications");
       if (rawNotifs) {
@@ -2081,19 +2159,24 @@ export default function FutianRoll() {
     URL.revokeObjectURL(url);
   }, [isChatPinned, messages, sessions]);
 
-  const handleDeleteAccount = useCallback(() => {
+  const handleDeleteAccount = useCallback(async () => {
     if (!currentUser) return;
-    const remaining = loadStoredAccounts().filter((a) => a.id !== currentUser.id);
-    saveStoredAccounts(remaining);
+    const res = await deleteOwnAccountInSupabase();
+    if (!res.ok) {
+      setSecError(res.error || "Could not delete account.");
+      return;
+    }
     saveCurrentUser(null);
     setCurrentUser(null);
+    setSessions([]);
+    startNewChat();
     setConfirmDeleteAccount(false);
     setSecCurrentPass("");
     setSecNewPass("");
     setSecConfirmPass("");
     setSecError(null);
     setSecSuccess(null);
-  }, [currentUser]);
+  }, [currentUser, startNewChat]);
 
   const toggleNotifPref = useCallback(
     (key: "campusUpdates" | "chatResponses" | "soundEffects") => {
@@ -2161,29 +2244,44 @@ export default function FutianRoll() {
         // ignore storage errors
       }
       closeMenu();
+      void (async () => {
+        const [dbChats, dbReads] = await Promise.all([
+          loadUserChatsFromSupabase(user.id),
+          loadUserReadUpdatesFromSupabase(user.id),
+        ]);
+        if (dbChats.length > 0) {
+          setSessions(dbChats);
+        }
+        if (dbReads.length > 0) {
+          setReadUpdateIds((prev) => Array.from(new Set([...prev, ...dbReads])));
+        }
+      })();
     },
     [closeMenu]
   );
 
   const handleLogout = useCallback(() => {
+    void signOutFromSupabase();
     saveCurrentUser(null);
     setCurrentUser(null);
+    setSessions([]);
+    startNewChat();
     setSecCurrentPass("");
     setSecNewPass("");
     setSecConfirmPass("");
     setSecError(null);
     setSecSuccess(null);
-  }, []);
+  }, [startNewChat]);
 
   const handleChangePassword = useCallback(
-    (e: React.FormEvent) => {
+    async (e: React.FormEvent) => {
       e.preventDefault();
       if (!currentUser) return;
       setSecError(null);
       setSecSuccess(null);
 
-      if (secCurrentPass !== currentUser.password) {
-        setSecError("Current password is incorrect.");
+      if (!secCurrentPass) {
+        setSecError("Please enter your current password.");
         return;
       }
       const passErr = validatePassword(secNewPass);
@@ -2196,13 +2294,16 @@ export default function FutianRoll() {
         return;
       }
 
-      const updatedUser: FutianUser = { ...currentUser, password: secNewPass };
-      const accounts = loadStoredAccounts().map((a) =>
-        a.id === currentUser.id ? updatedUser : a
+      const res = await changePasswordInSupabase(
+        currentUser.email,
+        secCurrentPass,
+        secNewPass
       );
-      saveStoredAccounts(accounts);
-      saveCurrentUser(updatedUser);
-      setCurrentUser(updatedUser);
+      if (!res.ok) {
+        setSecError(res.error || "Could not update password.");
+        return;
+      }
+
       setSecCurrentPass("");
       setSecNewPass("");
       setSecConfirmPass("");
@@ -4896,7 +4997,7 @@ export default function FutianRoll() {
                   <div className="h-px bg-border-subtle" />
                   <div className="flex items-center justify-between">
                     <span className="text-foreground/60">Storage</span>
-                    <span className="text-foreground/85">Local browser storage</span>
+                    <span className="text-foreground/85">Supabase Cloud</span>
                   </div>
                   <div className="h-px bg-border-subtle" />
                   <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -4999,6 +5100,9 @@ export default function FutianRoll() {
                           setSessions([]);
                           startNewChat();
                           setConfirmClearAll(false);
+                          if (currentUser) {
+                            void deleteAllUserChatsInSupabase(currentUser.id);
+                          }
                         }}
                         className="cursor-pointer rounded-full bg-red-600 px-3.5 py-1.5 text-[12.5px] font-medium text-white transition-transform hover:bg-red-700 active:scale-95"
                       >
@@ -5321,7 +5425,7 @@ export default function FutianRoll() {
                       Account
                     </h3>
                     <p className="mt-1 text-[13.5px] text-foreground/60">
-                      Your FUTIAN student profile stored on this device
+                      Your FUTIAN student profile
                     </p>
                   </div>
                   <button

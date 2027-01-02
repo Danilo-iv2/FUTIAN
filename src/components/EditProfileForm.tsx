@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
+import { updateProfileInSupabase } from "@/lib/futianDb";
 import {
   DOB_MONTHS,
   FUTIA_SCHOOLS,
@@ -59,6 +60,7 @@ export default function EditProfileForm({
   const [departmentCode, setDepartmentCode] = useState(user.departmentCode);
   const [regSuffix, setRegSuffix] = useState(initialRegSuffix);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const admissionYears = useMemo(() => getAvailableAdmissionYears(), []);
   const dobYearOptions = useMemo(() => {
@@ -140,8 +142,9 @@ export default function EditProfileForm({
     return `${yy}/${sc}/${dp}/`;
   }, [admissionYear, schoolCode, departmentCode]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError(null);
 
     const cleanSurname = surname.trim();
@@ -165,17 +168,6 @@ export default function EditProfileForm({
     const emailErr = validateEmail(cleanEmail);
     if (emailErr) {
       setError(emailErr);
-      return;
-    }
-
-    const allAccounts = loadStoredAccounts();
-    if (
-      allAccounts.some(
-        (acc) =>
-          acc.id !== user.id && acc.email.toLowerCase() === cleanEmail
-      )
-    ) {
-      setError("Another account on this device already uses that email.");
       return;
     }
 
@@ -254,12 +246,19 @@ export default function EditProfileForm({
       regNumber: fullRegNumber,
     };
 
-    const nextAccounts = allAccounts.map((acc) =>
-      acc.id === user.id ? updatedUser : acc
-    );
-    saveStoredAccounts(nextAccounts);
-    saveCurrentUser(updatedUser);
-    onSaved(updatedUser);
+    setSaving(true);
+    try {
+      const { user: savedUser, error: saveErr } = await updateProfileInSupabase(updatedUser);
+      if (saveErr || !savedUser) {
+        setError(saveErr || "Could not save profile changes.");
+        return;
+      }
+      onSaved(savedUser);
+    } catch {
+      setError("Network error while saving profile.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const inputClass =
@@ -464,9 +463,10 @@ export default function EditProfileForm({
         </button>
         <button
           type="submit"
-          className="cursor-pointer rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95"
+          disabled={saving}
+          className="cursor-pointer rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95 disabled:opacity-50"
         >
-          Save changes
+          {saving ? "Saving…" : "Save changes"}
         </button>
       </div>
     </form>
