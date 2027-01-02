@@ -49,7 +49,7 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
       {
         heading: "6. Student Identity Verification & One-Account Policy",
         body:
-          "To prevent duplicate or fraudulent accounts and keep free student limits fair for everyone, FUTIAN limits each student to one verified account tied to their unique registration number. During sign-up (or when requesting sensitive profile edits such as Surname, School, or Department), you voluntarily upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF or image) for automated real-time AI verification. By uploading a document, you confirm that it genuinely belongs to you and consent to automated AI inspection strictly to match your registration number and surname. Submitting forged, handwritten, altered, or another student's documents is strictly prohibited and may result in permanent account suspension. FUTIAN performs this check independently as a software platform and does not verify records with or represent the FUTIA administration.",
+          "To prevent duplicate or fraudulent accounts and keep free student limits fair for everyone, FUTIAN limits each student to one verified account tied to their unique registration number. During sign-up (or when requesting sensitive profile edits such as School or Department), you voluntarily upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF or image) for automated real-time AI verification. By uploading a document, you confirm that it genuinely belongs to you and consent to automated AI inspection strictly to verify document authenticity and match your registration number. Submitting forged, handwritten, altered, or another student's documents is strictly prohibited and may result in permanent account suspension. FUTIAN performs this check independently as a software platform and does not verify records with or represent the FUTIA administration.",
       },
       {
         heading: "7. Acceptable Use & Account Security",
@@ -76,7 +76,7 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
       {
         heading: "3. Student Verification Documents (Zero-Storage Policy)",
         body:
-          "When you upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF/image) to verify your account or sensitive profile changes, the file is transmitted securely over HTTPS, inspected in memory by our automated AI verification service strictly to confirm document authenticity and match your registration number and surname, and IMMEDIATELY discarded once the check finishes. FUTIAN does NOT store, archive, log, or share your ID card, portal screenshot, receipt image/PDF, passport photograph, or payment/bursary financial details.",
+          "When you upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF/image) to verify your account or sensitive profile changes, the file is transmitted securely over HTTPS, inspected in memory by our automated AI verification service strictly to confirm document authenticity and match your registration number, and IMMEDIATELY discarded once the check finishes. FUTIAN does NOT store, archive, log, or share your ID card, portal screenshot, receipt image/PDF, passport photograph, or payment/bursary financial details.",
       },
       {
         heading: "4. Advertising & Privacy",

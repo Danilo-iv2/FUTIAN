@@ -64,7 +64,6 @@ export default function EditProfileForm({
   const [verifyDocFile, setVerifyDocFile] = useState<File | null>(null);
 
   const identityChanged =
-    surname.trim().toLowerCase() !== user.surname.trim().toLowerCase() ||
     schoolCode !== user.schoolCode ||
     departmentCode !== user.departmentCode;
 
@@ -228,10 +227,10 @@ export default function EditProfileForm({
 
     const fullRegNumber = user.regNumber;
 
-    // Require FUTIA document verification if changing verified Surname, School, or Department
+    // Require FUTIA document verification if changing verified School or Department
     if (identityChanged && !verifyDocFile) {
       setError(
-        "Changing your Surname, School, or Department requires uploading your FUTIA ID card, portal screenshot, or digital fee receipt."
+        "Changing your School or Department requires uploading your FUTIA ID card, portal screenshot, or digital fee receipt."
       );
       return;
     }
@@ -482,7 +481,7 @@ export default function EditProfileForm({
       {identityChanged && (
         <div className="flex flex-col gap-2 rounded-[16px] border border-amber-500/35 bg-amber-500/8 p-3.5">
           <p className="text-[12.5px] font-semibold text-amber-700 dark:text-amber-300">
-            Verification required for Surname / School / Department change
+            Verification required for School / Department change
           </p>
           <p className="text-[11.5px] text-foreground/70">
             Upload your FUTIA ID card, portal screenshot, or digital fee receipt (PDF/image) to confirm this update. Checked instantly and never stored.
