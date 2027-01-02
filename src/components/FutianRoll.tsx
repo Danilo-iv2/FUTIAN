@@ -8,6 +8,7 @@ import LibraryView, { type LibraryItem } from "@/components/LibraryView";
 import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
 import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
   FUTIAN_INDEPENDENT_DISCLAIMER,
   type LegalDocType,
@@ -644,9 +645,10 @@ export default function FutianRoll() {
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
-  const [libraryItems] = useState<LibraryItem[]>([]);
-  const [updateItems] = useState<UpdateItem[]>([]);
-  const [approvedAds] = useState<ApprovedAd[]>([]);
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+  const [updateItems, setUpdateItems] = useState<UpdateItem[]>([]);
+  const [approvedAds, setApprovedAds] = useState<ApprovedAd[]>([]);
+  const [aiLoading, setAiLoading] = useState(false);
   const [dismissedAdIds, setDismissedAdIds] = useState<string[]>([]);
   const [welcomeFinished, setWelcomeFinished] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -664,9 +666,195 @@ export default function FutianRoll() {
   const handleDismissAd = useCallback((id: string) => {
     setDismissedAdIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
-  const handleRetryAssistantMessage = useCallback((_msg: ChatMessage) => {
-    // Ready to trigger AI regeneration once the AI backend is connected
+
+  // Load live published Library, Updates, and Approved Ads from Supabase
+  useEffect(() => {
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const [libRes, updRes, adRes] = await Promise.all([
+          sb
+            .from("library_items")
+            .select("*")
+            .eq("status", "published")
+            .order("created_at", { ascending: false }),
+          sb
+            .from("updates")
+            .select("*")
+            .eq("status", "published")
+            .order("created_at", { ascending: false }),
+          sb
+            .from("ads")
+            .select("*")
+            .eq("status", "approved")
+            .order("created_at", { ascending: false }),
+        ]);
+
+        if (cancelled) return;
+
+        if (!libRes.error && Array.isArray(libRes.data)) {
+          setLibraryItems(
+            libRes.data.map((row) => ({
+              id: String(row.id),
+              title: String(row.title ?? ""),
+              description: String(row.description ?? ""),
+              type: (row.material_type ?? "document") as LibraryItem["type"],
+              audience: (row.audience ?? "everyone") as LibraryItem["audience"],
+              schoolCode: row.school_code ?? undefined,
+              schoolName: row.school_name ?? undefined,
+              departmentCode: row.department_code ?? undefined,
+              departmentName: row.department_name ?? undefined,
+              level: typeof row.level === "number" ? row.level : undefined,
+              uploadedBy: String(row.uploader_name ?? "FUTIAN"),
+              uploaderRole: (row.uploader_role === "Contributor"
+                ? "Contributor"
+                : "Admin") as LibraryItem["uploaderRole"],
+              fileUrl: row.file_url ?? undefined,
+              fileName: row.file_name ?? undefined,
+              textContent: row.text_content ?? undefined,
+              createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+            }))
+          );
+        }
+
+        if (!updRes.error && Array.isArray(updRes.data)) {
+          setUpdateItems(
+            updRes.data.map((row) => ({
+              id: String(row.id),
+              title: String(row.title ?? ""),
+              body: row.body ?? undefined,
+              imageUrl: row.image_url ?? undefined,
+              category: (row.category ?? "general") as UpdateItem["category"],
+              audience: (row.audience ?? "everyone") as UpdateItem["audience"],
+              schoolCode: row.school_code ?? undefined,
+              departmentCode: row.department_code ?? undefined,
+              level: typeof row.level === "number" ? row.level : undefined,
+              postedBy: String(row.poster_name ?? "FUTIAN"),
+              posterRole: (row.poster_role === "Contributor"
+                ? "Contributor"
+                : "Admin") as UpdateItem["posterRole"],
+              createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+            }))
+          );
+        }
+
+        if (!adRes.error && Array.isArray(adRes.data)) {
+          setApprovedAds(
+            adRes.data.map((row) => ({
+              id: String(row.id),
+              title: String(row.title ?? ""),
+              body: row.body ?? undefined,
+              imageUrl: row.image_url ?? undefined,
+              ctaLabel: row.cta_label ?? undefined,
+              ctaUrl: row.cta_url ?? undefined,
+              sponsorName: row.sponsor_name ?? undefined,
+              placement:
+                row.placement === "welcome-modal" ? "welcome-modal" : "sidebar",
+            }))
+          );
+        }
+      } catch {
+        // Keep clean empty state if offline
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const requestAiReply = useCallback(
+    async (chatId: string, history: ChatMessage[]) => {
+      setAiLoading(true);
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history.map((m) => ({
+              role: m.role === "assistant" ? "assistant" : "user",
+              content: m.text,
+            })),
+            studentContext: currentUser
+              ? {
+                  school: currentUser.schoolName,
+                  department: currentUser.departmentName,
+                  level: currentUser.level,
+                }
+              : null,
+          }),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as {
+          reply?: string;
+          error?: string;
+        };
+        const replyText =
+          res.ok && data.reply
+            ? data.reply
+            : data.error || "FUTIAN AI could not respond right now. Tap Retry to try again.";
+
+        const aiMsg: ChatMessage = {
+          id:
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          role: "assistant",
+          text: replyText,
+        };
+
+        const updatedHistory = [...history, aiMsg];
+        setMessages((curr) => (curr.length === history.length ? updatedHistory : [...curr, aiMsg]));
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === chatId
+              ? { ...s, messages: updatedHistory, updatedAt: Date.now() }
+              : s
+          )
+        );
+      } catch {
+        const errMsg: ChatMessage = {
+          id: `ai-err-${Date.now()}`,
+          role: "assistant",
+          text: "Could not reach FUTIAN AI. Check your connection and tap Retry.",
+        };
+        const updatedHistory = [...history, errMsg];
+        setMessages(updatedHistory);
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === chatId
+              ? { ...s, messages: updatedHistory, updatedAt: Date.now() }
+              : s
+          )
+        );
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [currentUser]
+  );
+
+  const handleRetryAssistantMessage = useCallback(
+    (msg: ChatMessage) => {
+      if (aiLoading || !activeChatId) return;
+      const idx = messages.findIndex((m) => m.id === msg.id);
+      if (idx <= 0) return;
+      const trimmedHistory = messages.slice(0, idx);
+      setMessages(trimmedHistory);
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeChatId
+            ? { ...s, messages: trimmedHistory, updatedAt: Date.now() }
+            : s
+        )
+      );
+      void requestAiReply(activeChatId, trimmedHistory);
+    },
+    [activeChatId, aiLoading, messages, requestAiReply]
+  );
   const handleMarkUpdateRead = useCallback((id: string) => {
     setReadUpdateIds((prev) => {
       if (prev.includes(id)) return prev;
@@ -1101,7 +1289,7 @@ export default function FutianRoll() {
 
   const sendPromptMessage = useCallback(() => {
     const trimmed = promptRef.current.trim();
-    if (!trimmed) return;
+    if (!trimmed || aiLoading) return;
     if (isListeningRef.current) stopListening();
 
     const msgId =
@@ -1109,10 +1297,11 @@ export default function FutianRoll() {
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    const newMsg: ChatMessage = { id: msgId, text: trimmed };
+    const newMsg: ChatMessage = { id: msgId, role: "user", text: trimmed };
     const nextMessages = [...messages, newMsg];
     setMessages(nextMessages);
 
+    let targetChatId = activeChatId;
     if (activeChatId) {
       setSessions((prev) =>
         prev.map((s) =>
@@ -1126,6 +1315,7 @@ export default function FutianRoll() {
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      targetChatId = chatId;
       const newSession: ChatSession = {
         id: chatId,
         title: makeChatTitle(trimmed),
@@ -1145,7 +1335,11 @@ export default function FutianRoll() {
     lastEmittedRef.current = "";
     cursorPosRef.current = null;
     setPrompt("");
-  }, [activeChatId, isChatPinned, messages, stopListening]);
+
+    if (targetChatId) {
+      void requestAiReply(targetChatId, nextMessages);
+    }
+  }, [activeChatId, aiLoading, isChatPinned, messages, requestAiReply, stopListening]);
 
   const handleCopyMessage = useCallback((msg: ChatMessage) => {
     const finishCopied = () => {
@@ -3958,6 +4152,19 @@ export default function FutianRoll() {
                     </div>
                   );
                 })}
+                {aiLoading && (
+                  <div className="chat-bubble-enter flex flex-col items-start gap-1.5">
+                    <div
+                      data-chat-bubble
+                      className="chat-bubble-user flex items-center gap-1.5 rounded-[22px] rounded-bl-[6px] px-4 py-3 text-foreground/65"
+                      aria-label="FUTIAN is thinking"
+                    >
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-foreground/50 [animation-delay:0ms]" />
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-foreground/50 [animation-delay:180ms]" />
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-foreground/50 [animation-delay:360ms]" />
+                    </div>
+                  </div>
+                )}
                   </div>
                 </div>
               </div>
