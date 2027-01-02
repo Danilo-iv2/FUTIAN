@@ -61,6 +61,12 @@ export default function EditProfileForm({
   const [regSuffix, setRegSuffix] = useState(initialRegSuffix);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [verifyDocFile, setVerifyDocFile] = useState<File | null>(null);
+
+  const identityChanged =
+    surname.trim().toLowerCase() !== user.surname.trim().toLowerCase() ||
+    schoolCode !== user.schoolCode ||
+    departmentCode !== user.departmentCode;
 
   const admissionYears = useMemo(() => getAvailableAdmissionYears(), []);
   const dobYearOptions = useMemo(() => {
@@ -220,13 +226,15 @@ export default function EditProfileForm({
       return;
     }
 
-    const cleanSuffix = formatRegSuffix(regSuffix);
-    if (!cleanSuffix) {
-      setError("Please enter your Reg Number digits (e.g. 001).");
+    const fullRegNumber = user.regNumber;
+
+    // Require FUTIA document verification if changing verified Surname, School, or Department
+    if (identityChanged && !verifyDocFile) {
+      setError(
+        "Changing your Surname, School, or Department requires uploading your FUTIA ID card, portal screenshot, or digital fee receipt."
+      );
       return;
     }
-
-    const fullRegNumber = `${String(yearNum).slice(-2)}/${selectedSchool.code}/${selectedDept.code}/${cleanSuffix}`;
 
     const updatedUser: FutianUser = {
       ...user,
@@ -248,6 +256,28 @@ export default function EditProfileForm({
 
     setSaving(true);
     try {
+      if (identityChanged && verifyDocFile) {
+        const fd = new FormData();
+        fd.append("file", verifyDocFile);
+        fd.append("regNumber", fullRegNumber);
+        fd.append("surname", cleanSurname);
+        fd.append("firstName", cleanFirst);
+        const vRes = await fetch("/api/auth/verify-student-doc", {
+          method: "POST",
+          body: fd,
+        });
+        const vData = (await vRes.json().catch(() => ({}))) as {
+          verified?: boolean;
+          reason?: string;
+        };
+        if (!vRes.ok || !vData.verified) {
+          setError(
+            vData.reason ||
+              "Could not verify your FUTIA document for this profile change."
+          );
+          return;
+        }
+      }
       const { user: savedUser, error: saveErr } = await updateProfileInSupabase(updatedUser);
       if (saveErr || !savedUser) {
         setError(saveErr || "Could not save profile changes.");
@@ -433,25 +463,43 @@ export default function EditProfileForm({
       </div>
 
       <div className="flex flex-col gap-1">
-        <label className="text-[12px] font-medium text-foreground/65">
-          Reg Number
-        </label>
-        <div className="flex items-center overflow-hidden rounded-[14px] border border-border-subtle bg-foreground/[0.04] focus-within:border-foreground/35">
-          <span className="select-none border-r border-border-subtle bg-foreground/[0.04] px-3 py-2.5 font-mono text-[13px] font-medium text-foreground/70">
-            {regPrefix}
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[12px] font-medium text-foreground/65">
+            Reg Number
+          </label>
+          <span className="text-[11px] font-medium text-foreground/50">
+            Verified · locked
           </span>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={regSuffix}
-            onChange={(e) =>
-              setRegSuffix(e.target.value.replace(/\D/g, "").slice(0, 4))
-            }
-            placeholder="001"
-            className="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-[14px] text-foreground placeholder:text-foreground/35 outline-none"
-          />
+        </div>
+        <div className="flex items-center justify-between rounded-[14px] border border-border-subtle bg-foreground/[0.03] px-3.5 py-2.5 font-mono text-[14px] font-semibold text-foreground/75">
+          <span>{user.regNumber}</span>
+          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-sans text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+            Verified
+          </span>
         </div>
       </div>
+
+      {identityChanged && (
+        <div className="flex flex-col gap-2 rounded-[16px] border border-amber-500/35 bg-amber-500/8 p-3.5">
+          <p className="text-[12.5px] font-semibold text-amber-700 dark:text-amber-300">
+            Verification required for Surname / School / Department change
+          </p>
+          <p className="text-[11.5px] text-foreground/70">
+            Upload your FUTIA ID card, portal screenshot, or digital fee receipt (PDF/image) to confirm this update. Checked instantly and never stored.
+          </p>
+          <label className="flex cursor-pointer items-center justify-center rounded-[12px] border border-dashed border-foreground/25 bg-background/60 px-3 py-3 text-[12.5px] font-medium text-foreground hover:border-foreground/45">
+            <span>
+              {verifyDocFile ? verifyDocFile.name : "Tap to attach FUTIA ID / receipt / screenshot"}
+            </span>
+            <input
+              type="file"
+              accept="image/*,.pdf,application/pdf"
+              onChange={(e) => setVerifyDocFile(e.target.files?.[0] ?? null)}
+              className="sr-only"
+            />
+          </label>
+        </div>
+      )}
 
       <div className="mt-2 flex items-center justify-end gap-2 border-t border-border-subtle pt-3">
         <button

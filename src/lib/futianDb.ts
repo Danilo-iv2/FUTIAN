@@ -163,6 +163,27 @@ export async function fetchCurrentSupabaseUser(): Promise<FutianUser | null> {
   return mapProfileRowToUser(profile as Record<string, unknown>);
 }
 
+export async function checkAvailabilityInSupabase(
+  email: string,
+  regNumber: string
+): Promise<{ emailTaken: boolean; regNumberTaken: boolean; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) {
+    return { emailTaken: false, regNumberTaken: false, error: "Database connection is not configured." };
+  }
+  const { data: avail, error } = await sb.rpc("futian_check_availability", {
+    p_email: email.trim().toLowerCase(),
+    p_reg_number: regNumber.trim().toUpperCase(),
+  });
+  if (error) {
+    return { emailTaken: false, regNumberTaken: false, error: error.message };
+  }
+  return {
+    emailTaken: Boolean(avail?.emailTaken),
+    regNumberTaken: Boolean(avail?.regNumberTaken),
+  };
+}
+
 export async function signUpWithSupabase(
   payload: SignUpPayload
 ): Promise<{ user?: FutianUser; error?: string }> {

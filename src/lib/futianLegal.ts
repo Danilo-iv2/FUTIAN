@@ -66,7 +66,7 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
       {
         heading: "2. Information You Provide & Why We Use It",
         body:
-          "When you create an account, you provide your name, email address, date of birth, school/faculty, department, year of admission, level, and registration number. We use this information strictly to run your account and personalize your experience (for example, powering the 'For You' filters in Library and Updates so you see materials relevant to your department and level).",
+          "When you create an account, you provide your name, email address, date of birth, school/faculty, department, year of admission, level, and registration number. We use this information strictly to run your account and personalize your experience (for example, powering the 'For You' filters in Library and Updates so you see materials relevant to your department and level). During sign-up (or sensitive profile edits), you upload an official FUTIA ID card photo, portal profile screenshot, or digital school fee receipt so FUTIAN can confirm your registration number and prevent duplicate accounts — that verification document is inspected in real time and immediately discarded; it is never stored on our servers.",
       },
       {
         heading: "3. Advertising & Privacy",

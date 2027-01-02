@@ -5,6 +5,7 @@ import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LegalModal from "@/components/LegalModal";
 import type { LegalDocType } from "@/lib/futianLegal";
 import {
+  checkAvailabilityInSupabase,
   signInWithSupabase,
   signUpWithSupabase,
 } from "@/lib/futianDb";
@@ -87,6 +88,9 @@ export default function AuthPage({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [signupStep, setSignupStep] = useState<"details" | "verify">("details");
+  const [verifyDocFile, setVerifyDocFile] = useState<File | null>(null);
+  const [verifyingDoc, setVerifyingDoc] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -431,10 +435,67 @@ export default function AuthPage({
 
     const fullRegNumber = `${admissionYear.slice(-2)}/${selectedSchool.code}/${selectedDepartment.code}/${formattedSuffix}`;
     const normalizedEmail = email.trim().toLowerCase();
+
+    // Step 1: Validate availability first, then advance to FUTIA Student Document Verification
+    if (signupStep === "details") {
+      setSubmitting(true);
+      try {
+        const avail = await checkAvailabilityInSupabase(normalizedEmail, fullRegNumber);
+        if (avail.error) {
+          setError(avail.error);
+          return;
+        }
+        if (avail.emailTaken) {
+          setError("An account with this email already exists. Please log in.");
+          return;
+        }
+        if (avail.regNumberTaken) {
+          setError("This Registration Number is already linked to another FUTIAN account.");
+          return;
+        }
+        setSignupStep("verify");
+      } catch {
+        setError("Network error while checking availability. Please try again.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // Step 2: Verify uploaded FUTIA ID card / Portal screenshot / Digital Fee Receipt PDF
+    if (!verifyDocFile) {
+      setError("Please upload your FUTIA ID card, portal screenshot, or digital school fee receipt.");
+      return;
+    }
+
     const isoDob = `${dobYear}-${dobMonth.padStart(2, "0")}-${dobDay.padStart(2, "0")}`;
 
+    setVerifyingDoc(true);
     setSubmitting(true);
     try {
+      const fd = new FormData();
+      fd.append("file", verifyDocFile);
+      fd.append("regNumber", fullRegNumber);
+      fd.append("surname", cleanSurname);
+      fd.append("firstName", cleanFirstName);
+
+      const vRes = await fetch("/api/auth/verify-student-doc", {
+        method: "POST",
+        body: fd,
+      });
+      const vData = (await vRes.json().catch(() => ({}))) as {
+        verified?: boolean;
+        reason?: string;
+      };
+
+      if (!vRes.ok || !vData.verified) {
+        setError(
+          vData.reason ||
+            "Document verification failed. Please upload a clear FUTIA ID card, portal screenshot, or digital fee receipt."
+        );
+        return;
+      }
+
       const { user, error: signUpErr } = await signUpWithSupabase({
         surname: cleanSurname,
         firstName: cleanFirstName,
@@ -458,8 +519,9 @@ export default function AuthPage({
 
       onAuthSuccess(user);
     } catch {
-      setError("Network error while creating account. Please try again.");
+      setError("Network error during verification. Please try again.");
     } finally {
+      setVerifyingDoc(false);
       setSubmitting(false);
     }
   };
@@ -886,6 +948,7 @@ export default function AuthPage({
             </form>
           ) : (
             <form onSubmit={handleSignupSubmit} noValidate className="flex flex-col gap-3.5">
+              <div className={signupStep === "verify" ? "hidden" : "flex flex-col gap-3.5"}>
               {/* Surname */}
               <div>
                 <label htmlFor="futian-surname" className={labelClass}>
@@ -1212,13 +1275,113 @@ export default function AuthPage({
                   </button>
                 </div>
               </div>
+              </div>
 
-              <button
-                type="submit"
-                className="mt-2 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98]"
-              >
-                Create Account
-              </button>
+              {signupStep === "verify" ? (
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.04] p-3.5 text-[13px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        Step 2 of 2 · Verify Student Identity
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setSignupStep("details");
+                        }}
+                        className="cursor-pointer text-[12px] font-medium text-accent underline underline-offset-2"
+                      >
+                        Edit details
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-[12.5px] text-foreground/75">
+                      {surname.trim()} {firstName.trim()} {middleName.trim()} ·{" "}
+                      <span className="font-mono font-semibold text-foreground">
+                        {admissionYear.slice(-2)}/{schoolCode}/{departmentCode}/
+                        {formatRegSuffix(regSuffix)}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="rounded-[16px] border border-border-subtle bg-background/50 p-3.5 text-[12.5px] leading-relaxed text-foreground/75">
+                    <p className="font-semibold text-foreground">
+                      Upload any ONE official FUTIA document:
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                      <li>Photo of your <strong>FUTIA Student ID Card</strong></li>
+                      <li>Screenshot of your <strong>FUTIA Portal Basic Profile</strong> (portal.futia.edu.ng)</li>
+                      <li><strong>Digital School Fee Receipt</strong> (PDF or screenshot)</li>
+                    </ul>
+                    <p className="mt-2 text-[11.5px] text-foreground/55">
+                      No handwritten notes or plain typed text. Your document is checked instantly to prevent duplicate accounts and is <strong>never stored</strong>.
+                    </p>
+                  </div>
+
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-6 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
+                    <span className="liquid-glass-chip flex h-11 w-11 items-center justify-center rounded-full text-foreground/80">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                    </span>
+                    <span className="text-[14px] font-semibold text-foreground">
+                      {verifyDocFile ? "Change document" : "Tap to upload ID card, screenshot, or PDF"}
+                    </span>
+                    <span className="text-[11.5px] text-foreground/55">
+                      JPG, PNG, WebP, or PDF (max 10 MB)
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,application/pdf"
+                      onChange={(e) => {
+                        setError(null);
+                        setVerifyDocFile(e.target.files?.[0] ?? null);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  {verifyDocFile && (
+                    <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2.5 text-[12.5px]">
+                      <span className="truncate font-medium text-foreground">
+                        {verifyDocFile.name}{" "}
+                        <span className="text-foreground/55">
+                          ({Math.max(1, Math.round(verifyDocFile.size / 1024))} KB)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setVerifyDocFile(null)}
+                        className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting || verifyingDoc || !verifyDocFile}
+                    className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {verifyingDoc
+                      ? "Verifying FUTIA document…"
+                      : submitting
+                        ? "Creating account…"
+                        : "Verify & Create Account"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="mt-2 w-full cursor-pointer rounded-full bg-foreground py-3 text-[15px] font-semibold text-background transition-transform duration-150 active:scale-[0.98] disabled:opacity-50"
+                >
+                  {submitting ? "Checking details…" : "Continue to Verification"}
+                </button>
+              )}
 
               <p className="text-center text-[11.5px] leading-relaxed text-foreground/55">
                 By creating an account, you agree to FUTIAN&apos;s{" "}
