@@ -1866,21 +1866,21 @@ export default function AdminConsole() {
     <main className="min-h-dvh bg-background text-foreground">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-background/80 px-4 py-3.5 backdrop-blur-xl sm:px-6">
-        <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-[14px] font-extrabold tracking-[0.16em] text-foreground">
+        <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="truncate whitespace-nowrap text-[13px] font-extrabold tracking-[0.12em] text-foreground sm:text-[14px] sm:tracking-[0.16em]">
               FUTIAN CONSOLE
             </span>
             <span className="hidden rounded-full bg-foreground/8 px-2.5 py-0.5 text-[11px] font-medium text-foreground/65 md:inline-block">
               {adminUser.email}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => void loadAllAdminData()}
               disabled={loadingData}
-              className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/80 transition-all hover:text-foreground active:scale-95 disabled:opacity-50"
+              className="liquid-glass-chip shrink-0 whitespace-nowrap cursor-pointer rounded-full px-3 py-1.5 text-[12px] font-medium text-foreground/80 transition-all hover:text-foreground active:scale-95 disabled:opacity-50 sm:px-3.5 sm:text-[12.5px]"
             >
               {loadingData ? "Syncing…" : "Refresh"}
             </button>
@@ -1890,7 +1890,7 @@ export default function AdminConsole() {
                 await signOutFromSupabase();
                 setAdminUser(null);
               }}
-              className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[12.5px] font-medium text-red-500 transition-all hover:bg-red-500/15 active:scale-95"
+              className="shrink-0 whitespace-nowrap cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[12px] font-medium text-red-500 transition-all hover:bg-red-500/15 active:scale-95 sm:px-3.5 sm:text-[12.5px]"
             >
               Log out
             </button>
@@ -2616,7 +2616,7 @@ export default function AdminConsole() {
                         })
                       )
                     }
-                    className="liquid-glass-chip cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-foreground/80 hover:text-foreground active:scale-95"
+                    className="liquid-glass-chip shrink-0 whitespace-nowrap cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-foreground/80 hover:text-foreground active:scale-95"
                   >
                     Auto-generate
                   </button>
@@ -2629,7 +2629,7 @@ export default function AdminConsole() {
                   className={inputClass}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <LiquidGlassSelect
                   label="Material Type"
                   placeholder="Type"
@@ -2896,7 +2896,7 @@ export default function AdminConsole() {
                 placeholder="Update message (optional if uploading an image memo)"
                 className={inputClass}
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <LiquidGlassSelect
                   label="Category"
                   placeholder="Category"
