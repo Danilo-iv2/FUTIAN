@@ -27,7 +27,7 @@ import {
   validatePassword,
   type FutianUser,
 } from "@/lib/futiaSchools";
-import { uploadFileToR2 } from "@/lib/r2Client";
+import { deleteR2FilesFromClient, uploadFileToR2 } from "@/lib/r2Client";
 import {
   detectAttachmentType,
   generateLibraryDescription,
@@ -83,6 +83,13 @@ interface AdminAdRow {
   created_at: string;
 }
 
+interface AdminLibraryAttachment {
+  url: string;
+  name: string;
+  type: string;
+  size?: number;
+}
+
 interface AdminLibraryRow {
   id: string;
   title: string;
@@ -92,8 +99,13 @@ interface AdminLibraryRow {
   school_code: string | null;
   department_code: string | null;
   level: number | null;
+  school_codes?: string[] | null;
+  department_codes?: string[] | null;
+  levels?: number[] | null;
   file_url: string | null;
   file_name: string | null;
+  attachments?: AdminLibraryAttachment[] | null;
+  text_content?: string | null;
   uploader_name: string;
   uploader_role: string;
   status: string;
@@ -110,6 +122,9 @@ interface AdminUpdateRow {
   school_code: string | null;
   department_code: string | null;
   level: number | null;
+  school_codes?: string[] | null;
+  department_codes?: string[] | null;
+  levels?: number[] | null;
   poster_name: string;
   poster_role: string;
   status: string;
@@ -129,6 +144,8 @@ interface UsageRow {
 
 interface PaymentRow {
   id: string;
+  email?: string | null;
+  paystack_reference?: string | null;
   amount_kobo: number;
   status: string;
   purpose: string;
@@ -200,6 +217,7 @@ export default function AdminConsole() {
   const [userSearch, setUserSearch] = useState("");
   const [userSchoolFilter, setUserSchoolFilter] = useState("all");
   const [userPlanFilter, setUserPlanFilter] = useState("all");
+  const [userLevelFilter, setUserLevelFilter] = useState("all");
   const [selectedUser, setSelectedUser] = useState<FutianUser | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
@@ -209,6 +227,43 @@ export default function AdminConsole() {
   const [adFilter, setAdFilter] = useState("all");
   const [selectedAd, setSelectedAd] = useState<AdminAdRow | null>(null);
   const [adRejectReason, setAdRejectReason] = useState("");
+  const [createAdOpen, setCreateAdOpen] = useState(false);
+  const [newAdSponsor, setNewAdSponsor] = useState("");
+  const [newAdEmail, setNewAdEmail] = useState("");
+  const [newAdTitle, setNewAdTitle] = useState("");
+  const [newAdBody, setNewAdBody] = useState("");
+  const [newAdCtaLabel, setNewAdCtaLabel] = useState("");
+  const [newAdCtaUrl, setNewAdCtaUrl] = useState("");
+  const [newAdPlacement, setNewAdPlacement] = useState<"sidebar" | "welcome-modal">("sidebar");
+  const [newAdImageFile, setNewAdImageFile] = useState<File | null>(null);
+  const [creatingAd, setCreatingAd] = useState(false);
+
+  // Search, inline delete confirm & edit modals for Library, Updates, Codes
+  const [libSearch, setLibSearch] = useState("");
+  const [updSearch, setUpdSearch] = useState("");
+  const [codeSearch, setCodeSearch] = useState("");
+  const [confirmDeleteLibId, setConfirmDeleteLibId] = useState<string | null>(null);
+  const [confirmDeleteUpdId, setConfirmDeleteUpdId] = useState<string | null>(null);
+  const [confirmCancelCodeId, setConfirmCancelCodeId] = useState<string | null>(null);
+
+  const [editingLib, setEditingLib] = useState<AdminLibraryRow | null>(null);
+  const [editLibTitle, setEditLibTitle] = useState("");
+  const [editLibDesc, setEditLibDesc] = useState("");
+  const [editLibAudience, setEditLibAudience] = useState<"everyone" | "targeted">("everyone");
+  const [editLibSchools, setEditLibSchools] = useState<string[]>([]);
+  const [editLibDepts, setEditLibDepts] = useState<string[]>([]);
+  const [editLibLevels, setEditLibLevels] = useState<string[]>([]);
+  const [savingLibEdit, setSavingLibEdit] = useState(false);
+
+  const [editingUpd, setEditingUpd] = useState<AdminUpdateRow | null>(null);
+  const [editUpdTitle, setEditUpdTitle] = useState("");
+  const [editUpdBody, setEditUpdBody] = useState("");
+  const [editUpdCategory, setEditUpdCategory] = useState<AdminUpdateRow["category"]>("general");
+  const [editUpdAudience, setEditUpdAudience] = useState<"everyone" | "targeted">("everyone");
+  const [editUpdSchools, setEditUpdSchools] = useState<string[]>([]);
+  const [editUpdDepts, setEditUpdDepts] = useState<string[]>([]);
+  const [editUpdLevels, setEditUpdLevels] = useState<string[]>([]);
+  const [savingUpdEdit, setSavingUpdEdit] = useState(false);
 
   // Library Upload form
   const [libTitle, setLibTitle] = useState("");
@@ -250,15 +305,33 @@ export default function AdminConsole() {
     }, 3000);
   }, []);
 
-  // Lock background page scroll whenever an Admin detail modal is open
+  // Lock background page scroll whenever an Admin modal is open
   useEffect(() => {
-    if (!selectedUser && !selectedContrib && !selectedAd) return;
+    if (
+      !selectedUser &&
+      !selectedContrib &&
+      !selectedAd &&
+      !editingLib &&
+      !editingUpd &&
+      !createAdOpen
+    ) {
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [selectedUser, selectedContrib, selectedAd]);
+  }, [selectedUser, selectedContrib, selectedAd, editingLib, editingUpd, createAdOpen]);
+
+  const [todayCutoffMs, setTodayCutoffMs] = useState<number>(0);
+
+  // Compute start-of-today timestamp on the client (Next.js 16 cacheComponents safe)
+  useEffect(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    setTodayCutoffMs(startOfToday.getTime());
+  }, []);
 
   // Restore last active Admin tab on refresh (URL hash first, then localStorage)
   useEffect(() => {
@@ -793,16 +866,102 @@ export default function AdminConsole() {
     }
   };
 
-  const handleRemoveLibraryItem = async (id: string) => {
+  const handleRemoveLibraryItem = async (item: AdminLibraryRow) => {
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
-    const { error } = await sb.from("library_items").delete().eq("id", id);
+    const { error } = await sb.from("library_items").delete().eq("id", item.id);
     if (error) {
       showToast(error.message);
       return;
     }
-    setLibraryItems((prev) => prev.filter((i) => i.id !== id));
-    showToast("Library material removed.");
+    const urlsToDelete = new Set<string>();
+    if (item.file_url) urlsToDelete.add(item.file_url);
+    if (Array.isArray(item.attachments)) {
+      for (const a of item.attachments) {
+        if (a?.url) urlsToDelete.add(a.url);
+      }
+    }
+    if (urlsToDelete.size > 0) {
+      void deleteR2FilesFromClient(Array.from(urlsToDelete));
+    }
+    setLibraryItems((prev) => prev.filter((i) => i.id !== item.id));
+    setConfirmDeleteLibId(null);
+    if (editingLib?.id === item.id) setEditingLib(null);
+    showToast("Library material & R2 files removed.");
+  };
+
+  const openEditLibraryModal = (item: AdminLibraryRow) => {
+    setEditingLib(item);
+    setEditLibTitle(item.title);
+    setEditLibDesc(item.description || "");
+    setEditLibAudience(item.audience);
+    setEditLibSchools(
+      item.school_codes && item.school_codes.length > 0
+        ? item.school_codes
+        : item.school_code
+          ? [item.school_code]
+          : []
+    );
+    setEditLibDepts(
+      item.department_codes && item.department_codes.length > 0
+        ? item.department_codes
+        : item.department_code
+          ? [item.department_code]
+          : []
+    );
+    setEditLibLevels(
+      item.levels && item.levels.length > 0
+        ? item.levels.map(String)
+        : item.level
+          ? [String(item.level)]
+          : []
+    );
+  };
+
+  const handleSaveLibraryEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLib || savingLibEdit) return;
+    const trimmedTitle = editLibTitle.trim();
+    if (!trimmedTitle) {
+      showToast("Title cannot be empty.");
+      return;
+    }
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setSavingLibEdit(true);
+    try {
+      const parsedLevels = editLibLevels
+        .map((l) => Number(l))
+        .filter((n) => Number.isFinite(n));
+      const payload = {
+        title: trimmedTitle,
+        description: editLibDesc.trim(),
+        audience: editLibAudience,
+        school_code: editLibAudience === "targeted" && editLibSchools[0] ? editLibSchools[0] : null,
+        department_code: editLibAudience === "targeted" && editLibDepts[0] ? editLibDepts[0] : null,
+        level: editLibAudience === "targeted" && parsedLevels[0] ? parsedLevels[0] : null,
+        school_codes: editLibAudience === "targeted" && editLibSchools.length > 0 ? editLibSchools : null,
+        department_codes: editLibAudience === "targeted" && editLibDepts.length > 0 ? editLibDepts : null,
+        levels: editLibAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
+      };
+      const { data, error } = await sb
+        .from("library_items")
+        .update(payload)
+        .eq("id", editingLib.id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        showToast(error?.message || "Could not update material.");
+        return;
+      }
+      setLibraryItems((prev) =>
+        prev.map((i) => (i.id === editingLib.id ? (data as AdminLibraryRow) : i))
+      );
+      setEditingLib(null);
+      showToast("Library material updated.");
+    } finally {
+      setSavingLibEdit(false);
+    }
   };
 
   // Admin Post Update (images auto-compressed <= 100 KB)
@@ -875,16 +1034,159 @@ export default function AdminConsole() {
     }
   };
 
-  const handleRemoveUpdate = async (id: string) => {
+  const handleRemoveUpdate = async (u: AdminUpdateRow) => {
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
-    const { error } = await sb.from("updates").delete().eq("id", id);
+    const { error } = await sb.from("updates").delete().eq("id", u.id);
     if (error) {
       showToast(error.message);
       return;
     }
-    setUpdates((prev) => prev.filter((u) => u.id !== id));
-    showToast("Update removed.");
+    if (u.image_url) {
+      void deleteR2FilesFromClient([u.image_url]);
+    }
+    setUpdates((prev) => prev.filter((item) => item.id !== u.id));
+    setConfirmDeleteUpdId(null);
+    if (editingUpd?.id === u.id) setEditingUpd(null);
+    showToast("Update & media removed.");
+  };
+
+  const openEditUpdateModal = (u: AdminUpdateRow) => {
+    setEditingUpd(u);
+    setEditUpdTitle(u.title);
+    setEditUpdBody(u.body || "");
+    setEditUpdCategory(u.category);
+    setEditUpdAudience(u.audience);
+    setEditUpdSchools(
+      u.school_codes && u.school_codes.length > 0
+        ? u.school_codes
+        : u.school_code
+          ? [u.school_code]
+          : []
+    );
+    setEditUpdDepts(
+      u.department_codes && u.department_codes.length > 0
+        ? u.department_codes
+        : u.department_code
+          ? [u.department_code]
+          : []
+    );
+    setEditUpdLevels(
+      u.levels && u.levels.length > 0
+        ? u.levels.map(String)
+        : u.level
+          ? [String(u.level)]
+          : []
+    );
+  };
+
+  const handleSaveUpdateEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUpd || savingUpdEdit) return;
+    const trimmedTitle = editUpdTitle.trim();
+    if (!trimmedTitle) {
+      showToast("Title cannot be empty.");
+      return;
+    }
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setSavingUpdEdit(true);
+    try {
+      const parsedLevels = editUpdLevels
+        .map((l) => Number(l))
+        .filter((n) => Number.isFinite(n));
+      const payload = {
+        title: trimmedTitle,
+        body: editUpdBody.trim() || null,
+        category: editUpdCategory,
+        audience: editUpdAudience,
+        school_code: editUpdAudience === "targeted" && editUpdSchools[0] ? editUpdSchools[0] : null,
+        department_code: editUpdAudience === "targeted" && editUpdDepts[0] ? editUpdDepts[0] : null,
+        level: editUpdAudience === "targeted" && parsedLevels[0] ? parsedLevels[0] : null,
+        school_codes: editUpdAudience === "targeted" && editUpdSchools.length > 0 ? editUpdSchools : null,
+        department_codes: editUpdAudience === "targeted" && editUpdDepts.length > 0 ? editUpdDepts : null,
+        levels: editUpdAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
+      };
+      const { data, error } = await sb
+        .from("updates")
+        .update(payload)
+        .eq("id", editingUpd.id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        showToast(error?.message || "Could not update post.");
+        return;
+      }
+      setUpdates((prev) =>
+        prev.map((item) => (item.id === editingUpd.id ? (data as AdminUpdateRow) : item))
+      );
+      setEditingUpd(null);
+      showToast("Update saved.");
+    } finally {
+      setSavingUpdEdit(false);
+    }
+  };
+
+  // Direct Admin Ad Creation (house promo or offline-paid sponsor)
+  const handleCreateDirectAd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creatingAd || !adminUser) return;
+    if (!newAdSponsor.trim() || !newAdTitle.trim()) {
+      showToast("Enter sponsor name and ad title.");
+      return;
+    }
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setCreatingAd(true);
+    try {
+      let imageUrl: string | null = null;
+      if (newAdImageFile) {
+        const uploaded = await uploadFileToR2(newAdImageFile, "ads", {
+          forceImageCompress: true,
+        });
+        imageUrl = uploaded.publicUrl;
+      }
+      const nowIso = new Date().toISOString();
+      const endsIso = new Date(Date.now() + 30 * 86400_000).toISOString();
+      const { data, error } = await sb
+        .from("ads")
+        .insert({
+          sponsor_name: newAdSponsor.trim(),
+          advertiser_email: newAdEmail.trim().toLowerCase() || adminUser.email,
+          title: newAdTitle.trim(),
+          body: newAdBody.trim() || null,
+          image_url: imageUrl,
+          cta_label: newAdCtaLabel.trim() || null,
+          cta_url: newAdCtaUrl.trim() || null,
+          placement: newAdPlacement,
+          status: "approved",
+          amount_kobo: 0,
+          starts_at: nowIso,
+          ends_at: endsIso,
+          reviewed_by: adminUser.id,
+          reviewed_at: nowIso,
+        })
+        .select("*")
+        .single();
+      if (error || !data) {
+        showToast(error?.message || "Could not create ad.");
+        return;
+      }
+      setAds((prev) => [data as AdminAdRow, ...prev]);
+      setNewAdSponsor("");
+      setNewAdEmail("");
+      setNewAdTitle("");
+      setNewAdBody("");
+      setNewAdCtaLabel("");
+      setNewAdCtaUrl("");
+      setNewAdImageFile(null);
+      setCreateAdOpen(false);
+      showToast("Ad published live.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create ad.");
+    } finally {
+      setCreatingAd(false);
+    }
   };
 
   // Generate one-time Redemption Code
@@ -1079,12 +1381,21 @@ export default function AdminConsole() {
     () => aiLogs.reduce((sum, l) => sum + Number(l.estimated_cost_usd || 0), 0),
     [aiLogs]
   );
+  const todayAiLogs = useMemo(() => {
+    if (!todayCutoffMs) return [];
+    return aiLogs.filter((l) => new Date(l.created_at).getTime() >= todayCutoffMs);
+  }, [aiLogs, todayCutoffMs]);
+  const todayAiSpendUsd = useMemo(
+    () => todayAiLogs.reduce((sum, l) => sum + Number(l.estimated_cost_usd || 0), 0),
+    [todayAiLogs]
+  );
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return studentUsers.filter((u) => {
       if (userSchoolFilter !== "all" && u.schoolCode !== userSchoolFilter) return false;
       if (userPlanFilter !== "all" && (u.plan || "free") !== userPlanFilter) return false;
+      if (userLevelFilter !== "all" && String(u.level) !== userLevelFilter) return false;
       if (!q) return true;
       return (
         getUserFullName(u).toLowerCase().includes(q) ||
@@ -1093,7 +1404,43 @@ export default function AdminConsole() {
         u.departmentName.toLowerCase().includes(q)
       );
     });
-  }, [studentUsers, userSearch, userSchoolFilter, userPlanFilter]);
+  }, [studentUsers, userSearch, userSchoolFilter, userPlanFilter, userLevelFilter]);
+
+  const filteredLibraryItems = useMemo(() => {
+    const q = libSearch.trim().toLowerCase();
+    if (!q) return libraryItems;
+    return libraryItems.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        (item.description || "").toLowerCase().includes(q) ||
+        item.uploader_name.toLowerCase().includes(q) ||
+        item.material_type.toLowerCase().includes(q)
+    );
+  }, [libraryItems, libSearch]);
+
+  const filteredUpdates = useMemo(() => {
+    const q = updSearch.trim().toLowerCase();
+    if (!q) return updates;
+    return updates.filter(
+      (u) =>
+        u.title.toLowerCase().includes(q) ||
+        (u.body || "").toLowerCase().includes(q) ||
+        u.category.toLowerCase().includes(q) ||
+        u.poster_name.toLowerCase().includes(q)
+    );
+  }, [updates, updSearch]);
+
+  const filteredCodes = useMemo(() => {
+    const q = codeSearch.trim().toLowerCase();
+    if (!q) return redemptionCodes;
+    return redemptionCodes.filter(
+      (c) =>
+        c.code.toLowerCase().includes(q) ||
+        (c.label || "").toLowerCase().includes(q) ||
+        (c.redeemed_by_email || "").toLowerCase().includes(q) ||
+        c.status.toLowerCase().includes(q)
+    );
+  }, [redemptionCodes, codeSearch]);
 
   const filteredContributors = useMemo(() => {
     if (contribFilter === "all") return contributors;
@@ -1137,6 +1484,34 @@ export default function AdminConsole() {
       }))
     );
   }, [updSchools]);
+  const editLibDeptOptions = useMemo(() => {
+    const sourceSchools =
+      editLibSchools.length > 0
+        ? FUTIA_SCHOOLS.filter((s) => editLibSchools.includes(s.code))
+        : FUTIA_SCHOOLS;
+    return sourceSchools.flatMap((s) =>
+      s.departments.map((d) => ({
+        value: d.code,
+        label: d.name,
+        badge: d.code,
+        group: s.code,
+      }))
+    );
+  }, [editLibSchools]);
+  const editUpdDeptOptions = useMemo(() => {
+    const sourceSchools =
+      editUpdSchools.length > 0
+        ? FUTIA_SCHOOLS.filter((s) => editUpdSchools.includes(s.code))
+        : FUTIA_SCHOOLS;
+    return sourceSchools.flatMap((s) =>
+      s.departments.map((d) => ({
+        value: d.code,
+        label: d.name,
+        badge: d.code,
+        group: s.code,
+      }))
+    );
+  }, [editUpdSchools]);
   const levelOptions = useMemo(
     () => STUDENT_LEVELS.map((l) => ({ value: String(l), label: `${l} Level` })),
     []
@@ -1317,7 +1692,7 @@ export default function AdminConsole() {
             <span className="text-[14px] font-extrabold tracking-[0.16em] text-foreground">
               FUTIAN CONSOLE
             </span>
-            <span className="hidden rounded-full bg-foreground/8 px-2.5 py-0.5 text-[11px] font-medium text-foreground/65 sm:inline-block">
+            <span className="hidden rounded-full bg-foreground/8 px-2.5 py-0.5 text-[11px] font-medium text-foreground/65 md:inline-block">
               {adminUser.email}
             </span>
           </div>
@@ -1395,18 +1770,53 @@ export default function AdminConsole() {
           <div className="flex flex-col gap-5">
             <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
               {[
-                { label: "Total Students", value: String(studentUsers.length), sub: `${premiumCount} Premium active` },
-                { label: "Pending Contributors", value: String(pendingContributorsCount), sub: `${contributors.length} total` },
-                { label: "Pending Ads", value: String(pendingAdsCount), sub: `${ads.filter((a) => a.status === "approved").length} live now` },
-                { label: "Paystack Revenue", value: `₦${totalRevenueNgn.toLocaleString()}`, sub: `${payments.filter((p) => p.status === "success").length} verified` },
+                {
+                  label: "Total Students",
+                  value: String(studentUsers.length),
+                  sub: `${premiumCount} Premium active`,
+                  onClick: () => setActiveTab("users"),
+                },
+                {
+                  label: "Pending Contributors",
+                  value: String(pendingContributorsCount),
+                  sub: `${contributors.length} total`,
+                  onClick: () => {
+                    setContribFilter("pending");
+                    setActiveTab("contributors");
+                  },
+                },
+                {
+                  label: "Pending Ads",
+                  value: String(pendingAdsCount),
+                  sub: `${ads.filter((a) => a.status === "approved").length} live now`,
+                  onClick: () => {
+                    setAdFilter("pending_review");
+                    setActiveTab("ads");
+                  },
+                },
+                {
+                  label: "Paystack Revenue",
+                  value: `₦${totalRevenueNgn.toLocaleString()}`,
+                  sub: `${payments.filter((p) => p.status === "success").length} verified`,
+                  onClick: () => {
+                    document
+                      .getElementById("admin-recent-payments")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  },
+                },
               ].map((card) => (
-                <div key={card.label} className="liquid-glass rounded-[24px] p-4 sm:p-5">
+                <button
+                  key={card.label}
+                  type="button"
+                  onClick={card.onClick}
+                  className="liquid-glass cursor-pointer rounded-[24px] p-4 text-left transition-transform hover:scale-[1.01] active:scale-[0.98] sm:p-5"
+                >
                   <p className="text-[12px] font-medium text-foreground/55">{card.label}</p>
                   <p className="mt-1.5 text-[24px] font-bold tracking-tight text-foreground sm:text-[28px]">
                     {card.value}
                   </p>
                   <p className="mt-1 text-[11.5px] text-foreground/50">{card.sub}</p>
-                </div>
+                </button>
               ))}
             </div>
 
@@ -1418,17 +1828,22 @@ export default function AdminConsole() {
                     Usage &amp; Spend Monitor
                   </h2>
                   <p className="text-[12.5px] text-foreground/55">
-                    Live tracking across Grok 4.2 AI, Brevo Email, Library, and Updates
+                    Live tracking across Grok 4.2 AI, Brevo Email, AI Knowledge, Library, and Updates
                   </p>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
-                  <p className="text-[12px] text-foreground/55">xAI Grok 4.2 Requests</p>
-                  <p className="mt-1 text-[22px] font-bold">{aiLogs.length}</p>
-                  <p className="mt-1 font-mono text-[11.5px] text-foreground/55">
-                    {totalTokens.toLocaleString()} tokens · est. ${totalAiSpendUsd.toFixed(4)}
+                  <p className="text-[12px] text-foreground/55">Grok 4.2 AI (Today / All-Time)</p>
+                  <p className="mt-1 text-[22px] font-bold">
+                    {todayAiLogs.length}{" "}
+                    <span className="text-[14px] font-medium text-foreground/50">
+                      / {aiLogs.length}
+                    </span>
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] text-foreground/55">
+                    Today: ${todayAiSpendUsd.toFixed(4)} · Total: ${totalAiSpendUsd.toFixed(4)} ({totalTokens.toLocaleString()} tok)
                   </p>
                 </div>
                 <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
@@ -1438,6 +1853,17 @@ export default function AdminConsole() {
                     OTPs &amp; Admin notifications
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("knowledge")}
+                  className="cursor-pointer rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 text-left transition-colors hover:bg-foreground/[0.06]"
+                >
+                  <p className="text-[12px] text-foreground/55">AI Knowledge Base</p>
+                  <p className="mt-1 text-[22px] font-bold">{knowledgeItems.length}</p>
+                  <p className="mt-1 text-[11.5px] text-foreground/55">
+                    Trained entries active for Grok
+                  </p>
+                </button>
                 <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
                   <p className="text-[12px] text-foreground/55">Published Content</p>
                   <p className="mt-1 text-[22px] font-bold">
@@ -1449,6 +1875,68 @@ export default function AdminConsole() {
                 </div>
               </div>
             </div>
+
+            {/* Recent Paystack Payments */}
+            <div
+              id="admin-recent-payments"
+              className="liquid-glass-strong rounded-[26px] p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[17px] font-bold tracking-tight">
+                    Recent Paystack Payments
+                  </h2>
+                  <p className="text-[12.5px] text-foreground/55">
+                    Verified &amp; pending Premium subscriptions and Ad payments
+                  </p>
+                </div>
+                <span className="liquid-glass-chip rounded-full px-3 py-1 text-[12px] font-semibold">
+                  {payments.length} total
+                </span>
+              </div>
+
+              {payments.length === 0 ? (
+                <p className="mt-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4 py-8 text-center text-[13.5px] text-foreground/55">
+                  No Paystack transactions recorded yet.
+                </p>
+              ) : (
+                <div className="mt-4 flex flex-col gap-2">
+                  {payments.slice(0, 20).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-border-subtle bg-foreground/[0.03] px-4 py-3 text-[13px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-foreground">
+                          {p.email || "Student / Advertiser"}{" "}
+                          <span className="font-normal text-foreground/55">
+                            · {p.purpose.replace(/_/g, " ")}
+                          </span>
+                        </p>
+                        <p className="truncate font-mono text-[11px] text-foreground/50">
+                          {p.paystack_reference || p.id.slice(0, 8)} ·{" "}
+                          {new Date(p.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-bold text-foreground">
+                          ₦{(Number(p.amount_kobo || 0) / 100).toLocaleString()}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                            p.status === "success"
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-foreground/10 text-foreground/70"
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1456,7 +1944,7 @@ export default function AdminConsole() {
         {activeTab === "users" && (
           <div className="flex flex-col gap-4">
             <div className="liquid-glass rounded-[24px] p-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   type="text"
                   value={userSearch}
@@ -1470,6 +1958,16 @@ export default function AdminConsole() {
                   value={userSchoolFilter}
                   onChange={setUserSchoolFilter}
                   options={[{ value: "all", label: "All Schools" }, ...schoolOptions]}
+                />
+                <LiquidGlassSelect
+                  label="Filter Level"
+                  placeholder="All Levels"
+                  value={userLevelFilter}
+                  onChange={setUserLevelFilter}
+                  options={[
+                    { value: "all", label: "All Levels" },
+                    ...levelOptions,
+                  ]}
                 />
                 <LiquidGlassSelect
                   label="Filter Plan"
@@ -1601,23 +2099,32 @@ export default function AdminConsole() {
         {/* 4. ADS APPROVAL */}
         {activeTab === "ads" && (
           <div className="flex flex-col gap-4">
-            <div className="liquid-glass flex flex-wrap items-center gap-1.5 rounded-[24px] p-4">
-              {(["all", "pending_review", "approved", "paused", "rejected", "pending_payment"] as const).map(
-                (st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setAdFilter(st)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:scale-95 ${
-                      adFilter === st
-                        ? "bg-foreground text-background"
-                        : "liquid-glass-chip text-foreground/75"
-                    }`}
-                  >
-                    {st.replace("_", " ")}
-                  </button>
-                )
-              )}
+            <div className="liquid-glass flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["all", "pending_review", "approved", "paused", "rejected", "pending_payment"] as const).map(
+                  (st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setAdFilter(st)}
+                      className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:scale-95 ${
+                        adFilter === st
+                          ? "bg-foreground text-background"
+                          : "liquid-glass-chip text-foreground/75"
+                      }`}
+                    >
+                      {st.replace("_", " ")}
+                    </button>
+                  )
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateAdOpen(true)}
+                className="cursor-pointer rounded-full bg-foreground px-4 py-1.5 text-[12.5px] font-semibold text-background active:scale-95"
+              >
+                + Create Ad
+              </button>
             </div>
 
             {filteredAds.length === 0 ? (
@@ -1877,32 +2384,74 @@ export default function AdminConsole() {
             </form>
 
             <div className="flex flex-col gap-2.5">
-              <h2 className="px-1 text-[16px] font-bold">
-                Published Materials ({libraryItems.length})
-              </h2>
-              {libraryItems.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <h2 className="text-[16px] font-bold">
+                  Published Materials ({filteredLibraryItems.length})
+                </h2>
+              </div>
+              {libraryItems.length > 0 && (
+                <input
+                  type="text"
+                  value={libSearch}
+                  onChange={(e) => setLibSearch(e.target.value)}
+                  placeholder="Search library materials…"
+                  className={inputClass}
+                />
+              )}
+              {filteredLibraryItems.length === 0 ? (
                 <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
-                  No library materials published yet.
+                  {libraryItems.length === 0
+                    ? "No library materials published yet."
+                    : "No materials match your search."}
                 </div>
               ) : (
-                libraryItems.map((item) => (
+                filteredLibraryItems.map((item) => (
                   <div
                     key={item.id}
                     className="liquid-glass flex items-center justify-between gap-3 rounded-[20px] px-4 py-3"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-[14.5px] font-semibold">{item.title}</p>
-                      <p className="truncate text-[12px] text-foreground/55">
-                        {item.material_type} · by {item.uploader_name} ({item.uploader_role})
-                      </p>
-                    </div>
                     <button
                       type="button"
-                      onClick={() => void handleRemoveLibraryItem(item.id)}
-                      className="shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                      onClick={() => openEditLibraryModal(item)}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      Remove
+                      <p className="truncate text-[14.5px] font-semibold text-foreground">
+                        {item.title}
+                      </p>
+                      <p className="truncate text-[12px] text-foreground/55">
+                        {item.material_type} ·{" "}
+                        {Array.isArray(item.attachments) && item.attachments.length > 1
+                          ? `${item.attachments.length} files · `
+                          : ""}
+                        by {item.uploader_name} ({item.uploader_role})
+                      </p>
                     </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditLibraryModal(item)}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/85 active:scale-95"
+                      >
+                        Edit
+                      </button>
+                      {confirmDeleteLibId === item.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveLibraryItem(item)}
+                          className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                        >
+                          Confirm?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLibId(item.id)}
+                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -2047,31 +2596,67 @@ export default function AdminConsole() {
 
             <div className="flex flex-col gap-2.5">
               <h2 className="px-1 text-[16px] font-bold">
-                Published Updates ({updates.length})
+                Published Updates ({filteredUpdates.length})
               </h2>
-              {updates.length === 0 ? (
+              {updates.length > 0 && (
+                <input
+                  type="text"
+                  value={updSearch}
+                  onChange={(e) => setUpdSearch(e.target.value)}
+                  placeholder="Search updates…"
+                  className={inputClass}
+                />
+              )}
+              {filteredUpdates.length === 0 ? (
                 <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
-                  No updates published yet.
+                  {updates.length === 0
+                    ? "No updates published yet."
+                    : "No updates match your search."}
                 </div>
               ) : (
-                updates.map((u) => (
+                filteredUpdates.map((u) => (
                   <div
                     key={u.id}
                     className="liquid-glass flex items-center justify-between gap-3 rounded-[20px] px-4 py-3"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-[14.5px] font-semibold">{u.title}</p>
+                    <button
+                      type="button"
+                      onClick={() => openEditUpdateModal(u)}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
+                    >
+                      <p className="truncate text-[14.5px] font-semibold text-foreground">
+                        {u.title}
+                      </p>
                       <p className="truncate text-[12px] text-foreground/55">
                         {u.category} · by {u.poster_name} ({u.poster_role})
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleRemoveUpdate(u.id)}
-                      className="shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
-                    >
-                      Remove
                     </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditUpdateModal(u)}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/85 active:scale-95"
+                      >
+                        Edit
+                      </button>
+                      {confirmDeleteUpdId === u.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveUpdate(u)}
+                          className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                        >
+                          Confirm?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUpdId(u.id)}
+                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -2190,14 +2775,25 @@ export default function AdminConsole() {
 
             <div className="flex flex-col gap-2.5">
               <h2 className="px-1 text-[16px] font-bold">
-                Generated Codes ({redemptionCodes.length})
+                Generated Codes ({filteredCodes.length})
               </h2>
-              {redemptionCodes.length === 0 ? (
+              {redemptionCodes.length > 0 && (
+                <input
+                  type="text"
+                  value={codeSearch}
+                  onChange={(e) => setCodeSearch(e.target.value)}
+                  placeholder="Search code, note, email, or status…"
+                  className={inputClass}
+                />
+              )}
+              {filteredCodes.length === 0 ? (
                 <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
-                  No redemption codes generated yet.
+                  {redemptionCodes.length === 0
+                    ? "No redemption codes generated yet."
+                    : "No codes match your search."}
                 </div>
               ) : (
-                redemptionCodes.map((c) => (
+                filteredCodes.map((c) => (
                   <div
                     key={c.id}
                     className="liquid-glass flex flex-col gap-2 rounded-[20px] p-4"
@@ -2247,15 +2843,27 @@ export default function AdminConsole() {
                       >
                         Copy
                       </button>
-                      {c.status !== "cancelled" && (
-                        <button
-                          type="button"
-                          onClick={() => void handleCancelRedemptionCode(c)}
-                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
-                        >
-                          {c.status === "redeemed" ? "Cancel & Revoke Access" : "Cancel Code"}
-                        </button>
-                      )}
+                      {c.status !== "cancelled" &&
+                        (confirmCancelCodeId === c.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmCancelCodeId(null);
+                              void handleCancelRedemptionCode(c);
+                            }}
+                            className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                          >
+                            Confirm Cancel?
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelCodeId(c.id)}
+                            className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                          >
+                            {c.status === "redeemed" ? "Cancel & Revoke Access" : "Cancel Code"}
+                          </button>
+                        ))}
                     </div>
                   </div>
                 ))
@@ -2483,6 +3091,9 @@ export default function AdminConsole() {
               className="liquid-glass-strong flex flex-col gap-3 rounded-[26px] p-5"
             >
               <h2 className="text-[16.5px] font-bold">Change Admin Login Email</h2>
+              <p className="text-[12px] text-foreground/55">
+                Supabase will send a confirmation link to verify your new login email.
+              </p>
               <input
                 type="email"
                 required
@@ -2594,6 +3205,22 @@ export default function AdminConsole() {
                 <div><span className="block text-[11px] text-foreground/50">Level</span><strong>{selectedUser.level} Level</strong></div>
                 <div><span className="block text-[11px] text-foreground/50">Plan</span><strong className="capitalize">{selectedUser.plan || "free"}</strong></div>
                 <div><span className="block text-[11px] text-foreground/50">Role</span><strong className="capitalize">{selectedUser.role || "student"}</strong></div>
+                <div>
+                  <span className="block text-[11px] text-foreground/50">Joined</span>
+                  <strong>
+                    {selectedUser.createdAt
+                      ? new Date(selectedUser.createdAt).toLocaleDateString()
+                      : "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-foreground/50">Premium Until</span>
+                  <strong>
+                    {selectedUser.plan === "premium" && selectedUser.planExpiresAt
+                      ? new Date(selectedUser.planExpiresAt).toLocaleDateString()
+                      : "—"}
+                  </strong>
+                </div>
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3.5">
@@ -2809,6 +3436,411 @@ export default function AdminConsole() {
                 Close
               </button>
             </div>
+          </div>,
+          document.body
+        )}
+
+      {/* PORTALED LIBRARY PREVIEW & EDIT MODAL */}
+      {editingLib &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setEditingLib(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+          >
+            <form
+              onSubmit={handleSaveLibraryEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
+                <div>
+                  <h3 className="text-[17px] font-bold">Preview &amp; Edit Material</h3>
+                  <p className="text-[12px] text-foreground/55">
+                    {editingLib.material_type} · uploaded by {editingLib.uploader_name} ·{" "}
+                    {new Date(editingLib.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingLib(null)}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={editLibTitle}
+                    onChange={(e) => setEditLibTitle(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">
+                    Description
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editLibDesc}
+                    onChange={(e) => setEditLibDesc(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+
+                <LiquidGlassSelect
+                  label="Audience"
+                  placeholder="Audience"
+                  value={editLibAudience}
+                  onChange={(v) => setEditLibAudience(v as "everyone" | "targeted")}
+                  options={[
+                    { value: "everyone", label: "Everyone" },
+                    { value: "targeted", label: "Specific School/Dept" },
+                  ]}
+                />
+
+                {editLibAudience === "targeted" && (
+                  <div className="flex flex-col gap-2.5">
+                    <LiquidGlassMultiSelect
+                      label="Target Schools / Faculties"
+                      placeholder="Select schools (optional)"
+                      values={editLibSchools}
+                      onChange={(next) => {
+                        setEditLibSchools(next);
+                        if (next.length > 0) {
+                          const allowed = new Set(
+                            FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                              s.departments.map((d) => d.code)
+                            )
+                          );
+                          setEditLibDepts((prev) => prev.filter((c) => allowed.has(c)));
+                        }
+                      }}
+                      options={schoolOptions}
+                    />
+                    <LiquidGlassMultiSelect
+                      label="Target Departments"
+                      placeholder="Select departments (optional)"
+                      values={editLibDepts}
+                      onChange={setEditLibDepts}
+                      options={editLibDeptOptions}
+                    />
+                    <LiquidGlassMultiSelect
+                      label="Target Levels"
+                      placeholder="Select levels (optional)"
+                      values={editLibLevels}
+                      onChange={setEditLibLevels}
+                      options={levelOptions}
+                    />
+                  </div>
+                )}
+
+                {/* Attached Files Preview */}
+                {((Array.isArray(editingLib.attachments) && editingLib.attachments.length > 0) ||
+                  editingLib.file_url) && (
+                  <div className="rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                    <p className="text-[11.5px] font-semibold text-foreground/60">
+                      Attached Files
+                    </p>
+                    <div className="mt-2 flex flex-col gap-1.5">
+                      {(Array.isArray(editingLib.attachments) && editingLib.attachments.length > 0
+                        ? editingLib.attachments
+                        : editingLib.file_url
+                          ? [
+                              {
+                                url: editingLib.file_url,
+                                name: editingLib.file_name || "Download file",
+                                type: editingLib.material_type,
+                              },
+                            ]
+                          : []
+                      ).map((att, idx) => (
+                        <a
+                          key={`${att.url}-${idx}`}
+                          href={att.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="truncate text-[12.5px] font-medium text-accent hover:underline"
+                        >
+                          {att.name} ({att.type})
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
+                <button
+                  type="submit"
+                  disabled={savingLibEdit}
+                  className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                >
+                  {savingLibEdit ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* PORTALED UPDATE PREVIEW & EDIT MODAL */}
+      {editingUpd &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setEditingUpd(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+          >
+            <form
+              onSubmit={handleSaveUpdateEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
+                <div>
+                  <h3 className="text-[17px] font-bold">Preview &amp; Edit Update</h3>
+                  <p className="text-[12px] text-foreground/55">
+                    Posted by {editingUpd.poster_name} ·{" "}
+                    {new Date(editingUpd.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingUpd(null)}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                {editingUpd.image_url && (
+                  <img
+                    src={editingUpd.image_url}
+                    alt={editingUpd.title}
+                    className="max-h-[200px] w-full rounded-[16px] object-cover"
+                  />
+                )}
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={editUpdTitle}
+                    onChange={(e) => setEditUpdTitle(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-foreground/65">Message</label>
+                  <textarea
+                    rows={4}
+                    value={editUpdBody}
+                    onChange={(e) => setEditUpdBody(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <LiquidGlassSelect
+                    label="Category"
+                    placeholder="Category"
+                    value={editUpdCategory}
+                    onChange={(v) => setEditUpdCategory(v as AdminUpdateRow["category"])}
+                    options={[
+                      { value: "general", label: "General / Campus" },
+                      { value: "academic", label: "Academic / Classes" },
+                      { value: "exams", label: "Exams & Deadlines" },
+                      { value: "memo", label: "Internal Memo" },
+                      { value: "events", label: "Events" },
+                    ]}
+                  />
+                  <LiquidGlassSelect
+                    label="Audience"
+                    placeholder="Audience"
+                    value={editUpdAudience}
+                    onChange={(v) => setEditUpdAudience(v as "everyone" | "targeted")}
+                    options={[
+                      { value: "everyone", label: "Everyone" },
+                      { value: "targeted", label: "Specific School/Dept" },
+                    ]}
+                  />
+                </div>
+                {editUpdAudience === "targeted" && (
+                  <div className="flex flex-col gap-2.5">
+                    <LiquidGlassMultiSelect
+                      label="Target Schools / Faculties"
+                      placeholder="Select schools (optional)"
+                      values={editUpdSchools}
+                      onChange={(next) => {
+                        setEditUpdSchools(next);
+                        if (next.length > 0) {
+                          const allowed = new Set(
+                            FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                              s.departments.map((d) => d.code)
+                            )
+                          );
+                          setEditUpdDepts((prev) => prev.filter((c) => allowed.has(c)));
+                        }
+                      }}
+                      options={schoolOptions}
+                    />
+                    <LiquidGlassMultiSelect
+                      label="Target Departments"
+                      placeholder="Select departments (optional)"
+                      values={editUpdDepts}
+                      onChange={setEditUpdDepts}
+                      options={editUpdDeptOptions}
+                    />
+                    <LiquidGlassMultiSelect
+                      label="Target Levels"
+                      placeholder="Select levels (optional)"
+                      values={editUpdLevels}
+                      onChange={setEditUpdLevels}
+                      options={levelOptions}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
+                <button
+                  type="submit"
+                  disabled={savingUpdEdit}
+                  className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                >
+                  {savingUpdEdit ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* PORTALED DIRECT AD CREATION MODAL */}
+      {createAdOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setCreateAdOpen(false)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+          >
+            <form
+              onSubmit={handleCreateDirectAd}
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
+                <div>
+                  <h3 className="text-[17px] font-bold">Create Direct Ad</h3>
+                  <p className="text-[12px] text-foreground/55">
+                    Publish a house promo or offline-paid sponsor ad directly to live (30 days).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateAdOpen(false)}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+                <input
+                  type="text"
+                  required
+                  value={newAdSponsor}
+                  onChange={(e) => setNewAdSponsor(e.target.value)}
+                  placeholder="Sponsor / Brand name"
+                  className={inputClass}
+                />
+                <input
+                  type="email"
+                  value={newAdEmail}
+                  onChange={(e) => setNewAdEmail(e.target.value)}
+                  placeholder="Sponsor email (optional)"
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  required
+                  value={newAdTitle}
+                  onChange={(e) => setNewAdTitle(e.target.value)}
+                  placeholder="Ad headline / title"
+                  className={inputClass}
+                />
+                <textarea
+                  rows={3}
+                  value={newAdBody}
+                  onChange={(e) => setNewAdBody(e.target.value)}
+                  placeholder="Short ad copy (optional)"
+                  className={inputClass}
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={newAdCtaLabel}
+                    onChange={(e) => setNewAdCtaLabel(e.target.value)}
+                    placeholder="Button text (e.g. Learn More)"
+                    className={inputClass}
+                  />
+                  <input
+                    type="url"
+                    value={newAdCtaUrl}
+                    onChange={(e) => setNewAdCtaUrl(e.target.value)}
+                    placeholder="https://…"
+                    className={inputClass}
+                  />
+                </div>
+                <LiquidGlassSelect
+                  label="Ad Placement"
+                  placeholder="Select placement"
+                  value={newAdPlacement}
+                  onChange={(v) => setNewAdPlacement(v as "sidebar" | "welcome-modal")}
+                  options={[
+                    { value: "sidebar", label: "Sidebar Card" },
+                    { value: "welcome-modal", label: "Post-Welcome Modal" },
+                  ]}
+                />
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[16px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-4 text-center">
+                  <span className="text-[13px] font-semibold">
+                    {newAdImageFile ? newAdImageFile.name : "Tap to attach ad banner image (optional)"}
+                  </span>
+                  <span className="text-[11px] text-foreground/55">
+                    Auto-compressed ≤ 1 MB on Cloudflare R2
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setNewAdImageFile(e.target.files?.[0] ?? null)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
+                <button
+                  type="submit"
+                  disabled={creatingAd}
+                  className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                >
+                  {creatingAd ? "Publishing…" : "Publish Live Ad"}
+                </button>
+              </div>
+            </form>
           </div>,
           document.body
         )}

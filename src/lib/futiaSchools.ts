@@ -95,7 +95,6 @@ export interface UserCustomLimits {
   code?: string;
   dailyAiLimit?: number;
   allowLibraryDownload?: boolean;
-  allowCloudChat?: boolean;
   hideAds?: boolean;
   maxDevices?: number;
 }

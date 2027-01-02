@@ -73,3 +73,27 @@ export async function uploadFileToR2(
     fileSize: uploadFile.size,
   };
 }
+
+/**
+ * Deletes one or more Cloudflare R2 files by their public URLs (Admin-only, best-effort).
+ */
+export async function deleteR2FilesFromClient(urls: string[]): Promise<void> {
+  const clean = urls.filter((u) => typeof u === "string" && u.trim().length > 0);
+  if (clean.length === 0) return;
+  try {
+    const sb = getSupabaseBrowserClient();
+    const sess = sb ? await sb.auth.getSession() : null;
+    const accessToken = sess?.data?.session?.access_token;
+    if (!accessToken) return;
+    await fetch("/api/storage/r2-delete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ urls: clean }),
+    });
+  } catch {
+    // best-effort cleanup
+  }
+}

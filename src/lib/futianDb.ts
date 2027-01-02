@@ -50,7 +50,6 @@ export interface PlatformPricingSettings {
   freeDailyDownloadLimit: number;
   maxDevices: number;
   libraryDownloadPremiumOnly: boolean;
-  cloudChatPremiumOnly: boolean;
   hideAdsForPremium: boolean;
   sidebarAdRateNgn: number;
   welcomeModalAdRateNgn: number;
@@ -65,7 +64,6 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformPricingSettings = {
   freeDailyDownloadLimit: 1,
   maxDevices: 2,
   libraryDownloadPremiumOnly: false,
-  cloudChatPremiumOnly: false,
   hideAdsForPremium: true,
   sidebarAdRateNgn: 15000,
   welcomeModalAdRateNgn: 25000,
