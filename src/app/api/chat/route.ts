@@ -19,7 +19,10 @@ Priority Knowledge Rules:
    - Format ALL mathematics, physics, chemistry, and engineering equations, powers/exponents, subscripts, fractions, square roots, integrals, matrices, and Greek symbols using clean LaTeX ($...$ for inline math like $x^2 + y^2 = r^2$ or $H_2O$, and $$...$$ on its own line for block equations). Never write ugly raw ASCII like "x^2" or "sqrt(x)" when proper LaTeX can be rendered.
    - Use clean Markdown headings, bullet lists, numbered steps, bold labels, tables, and fenced code blocks so answers are well-arranged on mobile and desktop.
 7. Clickable Links Rule:
-   - Whenever FUTIAN Verified Knowledge, Campus Updates, or Library info contains a link (such as a WhatsApp group invite link, Google Form, registration link, or portal URL), ALWAYS include the exact clickable link in Markdown format (e.g., [Join Computer Engineering WhatsApp Group](https://chat.whatsapp.com/...)) without altering or omitting the URL.`;
+   - Whenever FUTIAN Verified Knowledge, Campus Updates, or Library info contains a link (such as a WhatsApp group invite link, Google Form, registration link, or portal URL), ALWAYS include the exact clickable link in Markdown format (e.g., [Join Computer Engineering WhatsApp Group](https://chat.whatsapp.com/...)) without altering or omitting the URL.
+8. Natural Follow-Up Rule:
+   - Automatically end your answer with ONE short, helpful follow-up question ONLY when it genuinely adds value (for example: after explaining a math/physics/engineering concept, helping with study prep, or answering a multi-step campus question — e.g., offering a worked practice example, a simpler breakdown, or checking related Library materials).
+   - Do NOT add a follow-up question on every reply — skip it for simple greetings, quick factual lookups, single links, or short direct answers so conversations feel natural and never repetitive.`;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
