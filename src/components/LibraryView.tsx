@@ -913,11 +913,56 @@ export default function LibraryView({
               </div>
 
               <div className="composer-scroll flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+                {/* Blurred image preview (lets students confirm visual content without screenshot bypass) */}
+                {(() => {
+                  const previewImgUrl =
+                    renderedItem.type === "image" && renderedItem.fileUrl
+                      ? renderedItem.fileUrl
+                      : renderedItem.files?.find((f) => f.type === "image")?.url;
+                  if (!previewImgUrl) return null;
+                  return (
+                    <div className="relative overflow-hidden rounded-[18px] border border-border-subtle bg-foreground/[0.04]">
+                      <img
+                        src={previewImgUrl}
+                        alt=""
+                        draggable={false}
+                        onContextMenu={(e) => e.preventDefault()}
+                        className="pointer-events-none max-h-[190px] w-full scale-105 select-none object-cover blur-[10px]"
+                      />
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
+                        <span className="liquid-glass-strong rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold text-foreground shadow-sm">
+                          Preview blurred · Download for full HD
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {renderedItem.description && (
                   <p className="text-[14px] leading-relaxed text-foreground/85 whitespace-pre-wrap">
                     {renderedItem.description}
                   </p>
                 )}
+
+                {/* Single-file info chip (filename + size) when 1 file is attached */}
+                {(!renderedItem.files || renderedItem.files.length <= 1) &&
+                  renderedItem.fileName && (
+                    <div className="flex items-center gap-2.5 rounded-[16px] border border-border-subtle bg-foreground/[0.03] px-3.5 py-2.5">
+                      <span className="liquid-glass-chip flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground/80">
+                        {renderMaterialIcon(renderedItem.type)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-medium text-foreground">
+                          {renderedItem.fileName}
+                        </p>
+                        {renderedItem.fileSize && (
+                          <p className="text-[11px] text-foreground/50">
+                            {renderedItem.fileSize}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                 <div className="grid grid-cols-2 gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-3.5 text-[12.5px]">
                   <div>
