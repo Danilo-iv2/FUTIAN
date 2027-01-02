@@ -188,7 +188,6 @@ export default function AdminConsole() {
   const [codeDailyAiLimit, setCodeDailyAiLimit] = useState(15);
   const [codeMaxDevices, setCodeMaxDevices] = useState(2);
   const [codeAllowLibrary, setCodeAllowLibrary] = useState(true);
-  const [codeAllowCloudChat, setCodeAllowCloudChat] = useState(true);
   const [codeHideAds, setCodeHideAds] = useState(true);
   const [generatingCode, setGeneratingCode] = useState(false);
   const [platformSettings, setPlatformSettings] = useState<PlatformPricingSettings>(
@@ -909,7 +908,7 @@ export default function AdminConsole() {
           duration_days: Math.max(1, codeDurationDays),
           daily_ai_limit: Math.max(0, codeDailyAiLimit),
           allow_library_download: codeAllowLibrary,
-          allow_cloud_chat: codeAllowCloudChat,
+          allow_cloud_chat: true,
           hide_ads: codeHideAds,
           max_devices: Math.max(1, codeMaxDevices),
           status: "active",
@@ -2170,15 +2169,6 @@ export default function AdminConsole() {
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between gap-2">
-                  <span>Enable Cloud Chat Sync</span>
-                  <input
-                    type="checkbox"
-                    checked={codeAllowCloudChat}
-                    onChange={(e) => setCodeAllowCloudChat(e.target.checked)}
-                    className="h-4 w-4 accent-foreground"
-                  />
-                </label>
-                <label className="flex cursor-pointer items-center justify-between gap-2">
                   <span>Hide All Ads</span>
                   <input
                     type="checkbox"
@@ -2232,7 +2222,6 @@ export default function AdminConsole() {
                     <p className="text-[12px] text-foreground/60">
                       {c.duration_days}d · {c.daily_ai_limit} AI/day · {c.max_devices} devices
                       {c.allow_library_download ? " · Library" : ""}
-                      {c.allow_cloud_chat ? " · Cloud Chat" : ""}
                       {c.hide_ads ? " · Ad-free" : ""}
                     </p>
                     {c.label && (

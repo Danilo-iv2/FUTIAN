@@ -25,6 +25,7 @@ import {
   markUpdateReadInSupabase,
   redeemCodeInSupabase,
   signOutFromSupabase,
+  syncLocalChatsToSupabase,
   updateChatMessageInSupabase,
   upsertChatSessionInSupabase,
   type PlatformPricingSettings,
@@ -687,10 +688,7 @@ export default function FutianRoll() {
   const canDownloadLibrary =
     !platformSettings.libraryDownloadPremiumOnly ||
     (userIsPremium && (activeCustom?.allowLibraryDownload ?? true));
-  const shouldSyncChatsToCloud =
-    Boolean(currentUser) &&
-    (!platformSettings.cloudChatPremiumOnly ||
-      (userIsPremium && (activeCustom?.allowCloudChat ?? true)));
+  const shouldSyncChatsToCloud = Boolean(currentUser);
   const adsAllowedForUser = !(
     userIsPremium &&
     platformSettings.hideAdsForPremium &&
@@ -2108,10 +2106,8 @@ export default function FutianRoll() {
       setPlatformSettings(liveSettings);
       if (!sbUser) return;
       setCurrentUser(sbUser);
-      const canCloudSync =
-        !liveSettings.cloudChatPremiumOnly || isUserPremium(sbUser);
       const [dbChats, dbReads] = await Promise.all([
-        canCloudSync ? loadUserChatsFromSupabase(sbUser.id) : Promise.resolve([]),
+        loadUserChatsFromSupabase(sbUser.id),
         loadUserReadUpdatesFromSupabase(sbUser.id),
       ]);
       if (dbChats.length > 0) {
@@ -2294,15 +2290,24 @@ export default function FutianRoll() {
           loadUserChatsFromSupabase(user.id),
           loadUserReadUpdatesFromSupabase(user.id),
         ]);
-        if (dbChats.length > 0) {
-          setSessions(dbChats);
+        const dbIds = new Set(dbChats.map((c) => c.id));
+        const localOnly = sessions.filter((s) => !dbIds.has(s.id) && s.messages.length > 0);
+        const uploadedLocal =
+          localOnly.length > 0
+            ? await syncLocalChatsToSupabase(user.id, localOnly)
+            : [];
+        const merged = [...uploadedLocal, ...dbChats].sort(
+          (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt
+        );
+        if (merged.length > 0) {
+          setSessions(merged);
         }
         if (dbReads.length > 0) {
           setReadUpdateIds((prev) => Array.from(new Set([...prev, ...dbReads])));
         }
       })();
     },
-    [closeMenu]
+    [closeMenu, sessions]
   );
 
   const handleLogout = useCallback(() => {
@@ -5153,7 +5158,6 @@ export default function FutianRoll() {
                   <ul className="flex flex-col gap-1.5 text-[12.5px] text-foreground/75">
                     <li>• {platformSettings.premiumDailyAiLimit} AI questions/day (vs {platformSettings.freeDailyAiLimit} free / {platformSettings.guestDailyAiLimit} guest)</li>
                     <li>• Unlimited Library downloads + Download All (vs {platformSettings.freeDailyDownloadLimit} free/day)</li>
-                    <li>• Cloud Chat History synced across up to {platformSettings.maxDevices} devices</li>
                     <li>• Ad-free experience across FUTIAN</li>
                   </ul>
                 </div>

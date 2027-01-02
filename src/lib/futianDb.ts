@@ -486,13 +486,78 @@ export async function insertChatMessageInSupabase(
 ): Promise<void> {
   const sb = getSupabaseBrowserClient();
   if (!sb) return;
-  await sb.from("chat_messages").insert({
-    id: message.id,
-    session_id: sessionId,
-    user_id: userId,
-    role: message.role === "assistant" ? "assistant" : "user",
-    content: message.text,
+  await sb.from("chat_messages").upsert(
+    {
+      id: message.id,
+      session_id: sessionId,
+      user_id: userId,
+      role: message.role === "assistant" ? "assistant" : "user",
+      content: message.text,
+    },
+    { onConflict: "id", ignoreDuplicates: true }
+  );
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function makeUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
   });
+}
+
+/**
+ * Uploads any local guest chats into Supabase Cloud when a user signs up or logs in,
+ * guaranteeing valid UUIDs for sessions and messages.
+ */
+export async function syncLocalChatsToSupabase(
+  userId: string,
+  localSessions: DbChatSession[]
+): Promise<DbChatSession[]> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb || localSessions.length === 0) return localSessions;
+
+  const normalized: DbChatSession[] = [];
+  for (const s of localSessions) {
+    const sessionId = UUID_REGEX.test(s.id) ? s.id : makeUuid();
+    await sb.from("chat_sessions").upsert(
+      {
+        id: sessionId,
+        user_id: userId,
+        title: s.title,
+        pinned: s.pinned,
+        updated_at: new Date(s.updatedAt || Date.now()).toISOString(),
+      },
+      { onConflict: "id", ignoreDuplicates: true }
+    );
+
+    const normalizedMsgs: DbChatMessage[] = [];
+    for (const m of s.messages) {
+      const msgId = UUID_REGEX.test(m.id) ? m.id : makeUuid();
+      normalizedMsgs.push({ ...m, id: msgId });
+    }
+    if (normalizedMsgs.length > 0) {
+      await sb.from("chat_messages").upsert(
+        normalizedMsgs.map((m) => ({
+          id: m.id,
+          session_id: sessionId,
+          user_id: userId,
+          role: m.role === "assistant" ? "assistant" : "user",
+          content: m.text,
+        })),
+        { onConflict: "id", ignoreDuplicates: true }
+      );
+    }
+
+    normalized.push({ ...s, id: sessionId, messages: normalizedMsgs });
+  }
+  return normalized;
 }
 
 export async function updateChatMessageInSupabase(
