@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "FUTIAN Console",
+  title: "Sign In",
   robots: {
     index: false,
     follow: false,

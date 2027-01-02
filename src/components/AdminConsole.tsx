@@ -346,7 +346,7 @@ export default function AdminConsole() {
         password: loginPassword,
       });
       if (error || !data.user) {
-        setAuthError("Incorrect admin email or password.");
+        setAuthError("Invalid email or password.");
         return;
       }
       const { data: prof } = await sb
@@ -357,7 +357,7 @@ export default function AdminConsole() {
 
       if (!prof || prof.role !== "admin" || prof.suspended) {
         await sb.auth.signOut().catch(() => {});
-        setAuthError("Access denied. Admin privileges required.");
+        setAuthError("Invalid email or password.");
         return;
       }
 
@@ -933,33 +933,24 @@ export default function AdminConsole() {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-background text-foreground">
         <div className="liquid-glass rounded-full px-5 py-2.5 text-[13.5px] font-medium text-foreground/70">
-          Loading FUTIAN Console…
+          Loading…
         </div>
       </main>
     );
   }
 
-  // Secret Admin Login Screen
+  // Restricted Login Screen (intentionally neutral, zero hardcoded hints)
   if (!adminUser) {
     return (
       <main className="relative flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground">
-        <div className="liquid-glass-strong w-full max-w-[420px] rounded-[30px] p-6 sm:p-7">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-extrabold tracking-[0.16em] text-foreground">
-              FUTIAN CONSOLE
-            </span>
-            <span className="liquid-glass-chip rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-foreground/65">
-              Restricted
-            </span>
-          </div>
-
-          <h1 className="mt-4 text-[22px] font-bold tracking-tight text-foreground">
-            {forgotMode ? "Reset Admin Password" : "Admin Sign In"}
+        <div className="liquid-glass-strong w-full max-w-[400px] rounded-[30px] p-6 sm:p-7">
+          <h1 className="text-[22px] font-bold tracking-tight text-foreground">
+            {forgotMode ? "Reset Password" : "Sign In"}
           </h1>
-          <p className="mt-1 text-[13px] text-foreground/60">
+          <p className="mt-1 text-[13px] text-foreground/55">
             {forgotMode
-              ? "A 6-digit verification code will be sent via Brevo."
-              : "Authorized administrators only."}
+              ? "Enter your email to receive a 6-digit verification code."
+              : "Enter your credentials to continue."}
           </p>
 
           {authError && (
@@ -974,17 +965,18 @@ export default function AdminConsole() {
           )}
 
           {!forgotMode ? (
-            <form onSubmit={handleAdminLogin} className="mt-5 flex flex-col gap-3.5">
+            <form onSubmit={handleAdminLogin} autoComplete="off" className="mt-5 flex flex-col gap-3.5">
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-medium text-foreground/65">
-                  Admin Email
+                  Email
                 </label>
                 <input
                   type="email"
                   required
+                  autoComplete="off"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="hellofutian@gmail.com"
+                  placeholder="Enter email"
                   className={inputClass}
                 />
               </div>
@@ -995,6 +987,7 @@ export default function AdminConsole() {
                 <input
                   type="password"
                   required
+                  autoComplete="off"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Enter password"
@@ -1025,13 +1018,14 @@ export default function AdminConsole() {
               </button>
             </form>
           ) : forgotStep === "email" ? (
-            <form onSubmit={handleForgotSendCode} className="mt-5 flex flex-col gap-3.5">
+            <form onSubmit={handleForgotSendCode} autoComplete="off" className="mt-5 flex flex-col gap-3.5">
               <input
                 type="email"
                 required
+                autoComplete="off"
                 value={forgotEmail}
                 onChange={(e) => setForgotEmail(e.target.value)}
-                placeholder="Admin email"
+                placeholder="Enter email"
                 className={inputClass}
               />
               <button
