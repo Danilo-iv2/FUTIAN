@@ -7,6 +7,11 @@ import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LibraryView, { type LibraryItem } from "@/components/LibraryView";
 import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
 import EditProfileForm from "@/components/EditProfileForm";
+import LegalModal from "@/components/LegalModal";
+import {
+  FUTIAN_INDEPENDENT_DISCLAIMER,
+  type LegalDocType,
+} from "@/lib/futianLegal";
 import {
   formatDobDisplay,
   getUserFirstName,
@@ -645,6 +650,7 @@ export default function FutianRoll() {
   const [dismissedAdIds, setDismissedAdIds] = useState<string[]>([]);
   const [welcomeFinished, setWelcomeFinished] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const activeSidebarAd =
@@ -4708,11 +4714,27 @@ export default function FutianRoll() {
 
                 <div className="mt-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
                   <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-foreground/55">
-                    Disclaimer
+                    Independent Platform Disclaimer
                   </p>
                   <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground/65">
-                    FUTIAN (Federal University of Technology Intelligent Assistant Network) is an independent student-built platform and is not officially affiliated with, endorsed by, or operated by the Federal University of Technology, Ikot Abasi (FUTIA) administration.
+                    {FUTIAN_INDEPENDENT_DISCLAIMER}
                   </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLegalDoc("terms")}
+                      className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                    >
+                      Terms of Use
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLegalDoc("privacy")}
+                      className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                    >
+                      Privacy Policy
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -5867,6 +5889,11 @@ export default function FutianRoll() {
           </div>
         </div>
       )}
+      <LegalModal
+        docType={legalDoc}
+        onChangeDoc={setLegalDoc}
+        onClose={() => setLegalDoc(null)}
+      />
     </div>
   );
 }

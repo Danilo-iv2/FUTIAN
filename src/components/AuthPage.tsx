@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
+import LegalModal from "@/components/LegalModal";
+import type { LegalDocType } from "@/lib/futianLegal";
 import {
   DOB_MONTHS,
   FUTIA_SCHOOLS,
@@ -40,6 +42,7 @@ export default function AuthPage({
   onAuthSuccess,
 }: AuthPageProps) {
   const [mode, setMode] = useState<AuthViewMode>(initialMode);
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
 
   useEffect(() => {
     setMode(initialMode);
@@ -1164,6 +1167,26 @@ export default function AuthPage({
                 Create Account
               </button>
 
+              <p className="text-center text-[11.5px] leading-relaxed text-foreground/55">
+                By creating an account, you agree to FUTIAN&apos;s{" "}
+                <button
+                  type="button"
+                  onClick={() => setLegalDoc("terms")}
+                  className="cursor-pointer font-medium text-foreground/85 underline underline-offset-2 hover:text-foreground"
+                >
+                  Terms of Use
+                </button>{" "}
+                and{" "}
+                <button
+                  type="button"
+                  onClick={() => setLegalDoc("privacy")}
+                  className="cursor-pointer font-medium text-foreground/85 underline underline-offset-2 hover:text-foreground"
+                >
+                  Privacy Policy
+                </button>
+                . FUTIAN is an independent student-built platform, not officially affiliated with FUTIA.
+              </p>
+
               <p className="text-center text-[13px] text-foreground/60">
                 Already have an account?{" "}
                 <button
@@ -1178,6 +1201,12 @@ export default function AuthPage({
           )}
         </div>
       </div>
+
+      <LegalModal
+        docType={legalDoc}
+        onChangeDoc={setLegalDoc}
+        onClose={() => setLegalDoc(null)}
+      />
     </div>
   );
 }
