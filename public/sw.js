@@ -10,14 +10,18 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/?tab=update";
+  const data = event.notification.data || {};
+  const updateId = data.updateId || null;
+  const targetUrl =
+    data.url ||
+    (updateId ? `/?tab=update&updateId=${encodeURIComponent(updateId)}` : "/?tab=update");
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
           client.focus();
-          client.postMessage({ type: "FUTIAN_OPEN_UPDATES" });
+          client.postMessage({ type: "FUTIAN_OPEN_UPDATES", updateId });
           return;
         }
       }

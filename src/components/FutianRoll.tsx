@@ -702,6 +702,7 @@ export default function FutianRoll() {
   const [urgentHandled, setUrgentHandled] = useState(false);
   const [dontShowUrgentAgain, setDontShowUrgentAgain] = useState(false);
   const [pendingRedirectToUpdates, setPendingRedirectToUpdates] = useState(false);
+  const [notifOpenUpdateId, setNotifOpenUpdateId] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState<
     "default" | "granted" | "denied" | "unsupported"
   >("default");
@@ -2479,10 +2480,12 @@ export default function FutianRoll() {
       setNotifPermission(window.Notification.permission);
     }
 
-    // Open Updates tab directly when launched via notification click (/?tab=update)
+    // Open Updates tab (and exact update modal) when launched via notification click
     const params = new URLSearchParams(window.location.search);
     if (params.get("tab") === "update") {
       setActiveTab("update");
+      const uidParam = params.get("updateId");
+      if (uidParam) setNotifOpenUpdateId(uidParam);
       window.history.replaceState(null, "", window.location.pathname);
     }
 
@@ -2497,6 +2500,9 @@ export default function FutianRoll() {
       const onSwMessage = (ev: MessageEvent) => {
         if (ev.data?.type === "FUTIAN_OPEN_UPDATES") {
           setActiveTab("update");
+          if (typeof ev.data.updateId === "string" && ev.data.updateId) {
+            setNotifOpenUpdateId(ev.data.updateId);
+          }
         }
       };
       navigator.serviceWorker.addEventListener("message", onSwMessage);
@@ -2507,9 +2513,12 @@ export default function FutianRoll() {
   }, []);
 
   const triggerNativeNotification = useCallback(
-    async (title: string, body: string, tag: string) => {
+    async (title: string, body: string, tag: string, updateId?: string) => {
       if (typeof window === "undefined" || !("Notification" in window)) return;
       if (window.Notification.permission !== "granted") return;
+      const targetUrl = updateId
+        ? `/?tab=update&updateId=${encodeURIComponent(updateId)}`
+        : "/?tab=update";
       try {
         const reg =
           swRegRef.current ||
@@ -2520,7 +2529,7 @@ export default function FutianRoll() {
           await reg.showNotification(title, {
             body,
             tag,
-            data: { url: "/?tab=update" },
+            data: { url: targetUrl, updateId: updateId ?? null },
           });
           return;
         }
@@ -2528,6 +2537,7 @@ export default function FutianRoll() {
         n.onclick = () => {
           window.focus();
           setActiveTab("update");
+          if (updateId) setNotifOpenUpdateId(updateId);
         };
       } catch {
         // ignore OS notification errors
@@ -2656,7 +2666,8 @@ export default function FutianRoll() {
             void triggerNativeNotification(
               mapped.isUrgent ? `Urgent: ${mapped.title}` : `FUTIAN Update: ${mapped.title}`,
               mapped.body || "Tap to view the new campus update in FUTIAN.",
-              `futian-upd-${mapped.id}`
+              `futian-upd-${mapped.id}`,
+              mapped.id
             );
           }
         }
@@ -4726,6 +4737,8 @@ export default function FutianRoll() {
               items={updateItems}
               readIds={readUpdateIds}
               currentUser={currentUser}
+              initialOpenUpdateId={notifOpenUpdateId}
+              onClearInitialOpen={() => setNotifOpenUpdateId(null)}
               onMarkRead={handleMarkUpdateRead}
               onOpenAuth={handleOpenAuth}
             />

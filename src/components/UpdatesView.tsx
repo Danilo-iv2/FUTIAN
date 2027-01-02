@@ -43,6 +43,8 @@ interface UpdatesViewProps {
   items: UpdateItem[];
   readIds: string[];
   currentUser: FutianUser | null;
+  initialOpenUpdateId?: string | null;
+  onClearInitialOpen?: () => void;
   onMarkRead: (id: string) => void;
   onOpenAuth: (mode: "login" | "signup") => void;
 }
@@ -123,6 +125,8 @@ export default function UpdatesView({
   items,
   readIds,
   currentUser,
+  initialOpenUpdateId = null,
+  onClearInitialOpen,
   onMarkRead,
   onOpenAuth,
 }: UpdatesViewProps) {
@@ -280,6 +284,16 @@ export default function UpdatesView({
     onMarkRead(item.id);
     setSelectedUpdate(item);
   };
+
+  // Auto-open the exact update modal when tapped from phone/browser notification bar
+  useEffect(() => {
+    if (!initialOpenUpdateId) return;
+    const target = items.find((i) => i.id === initialOpenUpdateId);
+    if (!target) return;
+    onMarkRead(target.id);
+    setSelectedUpdate(target);
+    onClearInitialOpen?.();
+  }, [initialOpenUpdateId, items, onMarkRead, onClearInitialOpen]);
 
   return (
     <div className="pointer-events-auto absolute inset-0 z-10 flex flex-col">
