@@ -41,6 +41,74 @@ function parseAgeFromIso(iso?: string | null): number {
   return calculateAgeFromDob(d, m, y);
 }
 
+export interface PlatformPricingSettings {
+  premiumFeeNgn: number;
+  premiumDays: number;
+  guestDailyAiLimit: number;
+  freeDailyAiLimit: number;
+  premiumDailyAiLimit: number;
+  maxDevices: number;
+  libraryDownloadPremiumOnly: boolean;
+  cloudChatPremiumOnly: boolean;
+  hideAdsForPremium: boolean;
+  sidebarAdRateNgn: number;
+  welcomeModalAdRateNgn: number;
+}
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformPricingSettings = {
+  premiumFeeNgn: 5000,
+  premiumDays: 30,
+  guestDailyAiLimit: 3,
+  freeDailyAiLimit: 5,
+  premiumDailyAiLimit: 15,
+  maxDevices: 2,
+  libraryDownloadPremiumOnly: true,
+  cloudChatPremiumOnly: true,
+  hideAdsForPremium: true,
+  sidebarAdRateNgn: 15000,
+  welcomeModalAdRateNgn: 25000,
+};
+
+export function isUserPremium(user: FutianUser | null): boolean {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  if (user.plan !== "premium") return false;
+  if (!user.planExpiresAt) return true;
+  return new Date(user.planExpiresAt).getTime() > Date.now();
+}
+
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = window.localStorage.getItem("futian-device-id");
+    if (existing) return existing;
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem("futian-device-id", id);
+    return id;
+  } catch {
+    return "dev-fallback";
+  }
+}
+
+export async function loadPlatformSettingsFromSupabase(): Promise<PlatformPricingSettings> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return DEFAULT_PLATFORM_SETTINGS;
+  const { data } = await sb
+    .from("platform_settings")
+    .select("value")
+    .eq("key", "pricing_and_limits")
+    .maybeSingle();
+  if (!data?.value || typeof data.value !== "object") {
+    return DEFAULT_PLATFORM_SETTINGS;
+  }
+  return {
+    ...DEFAULT_PLATFORM_SETTINGS,
+    ...(data.value as Partial<PlatformPricingSettings>),
+  };
+}
+
 export function mapProfileRowToUser(row: Record<string, unknown>): FutianUser {
   const dob = typeof row.date_of_birth === "string" ? row.date_of_birth : undefined;
   const firstName = String(row.first_name ?? "");
@@ -62,6 +130,13 @@ export function mapProfileRowToUser(row: Record<string, unknown>): FutianUser {
     departmentName: String(row.department_name ?? ""),
     regNumber: String(row.reg_number ?? ""),
     password: "",
+    role: (row.role as FutianUser["role"]) || "student",
+    contributorStatus:
+      (row.contributor_status as FutianUser["contributorStatus"]) ?? null,
+    plan: row.plan === "premium" ? "premium" : "free",
+    planExpiresAt:
+      typeof row.plan_expires_at === "string" ? row.plan_expires_at : null,
+    suspended: Boolean(row.suspended),
     createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
   };
 }
@@ -202,12 +277,52 @@ export async function signInWithSupabase(
     return { error: "Student profile not found. Please contact support." };
   }
 
+  if (profile.suspended) {
+    await sb.auth.signOut().catch(() => {});
+    return { error: "This account has been suspended. Contact hellofutian@gmail.com." };
+  }
+
+  // Enforce max active devices (default 2) for non-admin accounts
+  if (profile.role !== "admin") {
+    const deviceId = getOrCreateDeviceId();
+    const deviceLabel =
+      typeof navigator !== "undefined"
+        ? navigator.userAgent.slice(0, 80)
+        : "Browser";
+    const { data: devRes } = await sb.rpc("futian_register_device", {
+      p_device_id: deviceId,
+      p_device_label: deviceLabel,
+    });
+    if (devRes && devRes.ok === false) {
+      await sb.auth.signOut().catch(() => {});
+      return {
+        error:
+          devRes.error ||
+          "Maximum active devices reached. Log out of another device first.",
+      };
+    }
+  }
+
   return { user: mapProfileRowToUser(profile as Record<string, unknown>) };
 }
 
 export async function signOutFromSupabase(): Promise<void> {
   const sb = getSupabaseBrowserClient();
   if (!sb) return;
+  try {
+    const { data } = await sb.auth.getSession();
+    const uid = data?.session?.user?.id;
+    if (uid) {
+      const deviceId = getOrCreateDeviceId();
+      await sb
+        .from("user_devices")
+        .delete()
+        .eq("user_id", uid)
+        .eq("device_id", deviceId);
+    }
+  } catch {
+    // ignore cleanup errors
+  }
   await sb.auth.signOut();
 }
 

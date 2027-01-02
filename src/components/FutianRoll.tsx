@@ -10,18 +10,22 @@ import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
+  DEFAULT_PLATFORM_SETTINGS,
   changePasswordInSupabase,
   deleteAllUserChatsInSupabase,
   deleteChatSessionInSupabase,
   deleteOwnAccountInSupabase,
   fetchCurrentSupabaseUser,
   insertChatMessageInSupabase,
+  isUserPremium,
+  loadPlatformSettingsFromSupabase,
   loadUserChatsFromSupabase,
   loadUserReadUpdatesFromSupabase,
   markUpdateReadInSupabase,
   signOutFromSupabase,
   updateChatMessageInSupabase,
   upsertChatSessionInSupabase,
+  type PlatformPricingSettings,
 } from "@/lib/futianDb";
 import {
   FUTIAN_INDEPENDENT_DISCLAIMER,
@@ -659,6 +663,9 @@ export default function FutianRoll() {
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<PlatformPricingSettings>(
+    DEFAULT_PLATFORM_SETTINGS
+  );
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
   const [updateItems, setUpdateItems] = useState<UpdateItem[]>([]);
   const [approvedAds, setApprovedAds] = useState<ApprovedAd[]>([]);
@@ -669,14 +676,21 @@ export default function FutianRoll() {
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
-  const activeSidebarAd =
-    approvedAds.find(
-      (ad) => ad.placement === "sidebar" && !dismissedAdIds.includes(ad.id)
-    ) ?? null;
-  const activeWelcomeAd =
-    approvedAds.find(
-      (ad) => ad.placement === "welcome-modal" && !dismissedAdIds.includes(ad.id)
-    ) ?? null;
+  const userIsPremium = isUserPremium(currentUser);
+  const shouldSyncChatsToCloud =
+    Boolean(currentUser) &&
+    (!platformSettings.cloudChatPremiumOnly || userIsPremium);
+  const adsAllowedForUser = !(userIsPremium && platformSettings.hideAdsForPremium);
+  const activeSidebarAd = adsAllowedForUser
+    ? approvedAds.find(
+        (ad) => ad.placement === "sidebar" && !dismissedAdIds.includes(ad.id)
+      ) ?? null
+    : null;
+  const activeWelcomeAd = adsAllowedForUser
+    ? approvedAds.find(
+        (ad) => ad.placement === "welcome-modal" && !dismissedAdIds.includes(ad.id)
+      ) ?? null
+    : null;
   const handleDismissAd = useCallback((id: string) => {
     setDismissedAdIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
@@ -689,7 +703,8 @@ export default function FutianRoll() {
 
     void (async () => {
       try {
-        const [libRes, updRes, adRes] = await Promise.all([
+        const [liveSettings, libRes, updRes, adRes] = await Promise.all([
+          loadPlatformSettingsFromSupabase(),
           sb
             .from("library_items")
             .select("*")
@@ -708,6 +723,7 @@ export default function FutianRoll() {
         ]);
 
         if (cancelled) return;
+        setPlatformSettings(liveSettings);
 
         if (!libRes.error && Array.isArray(libRes.data)) {
           setLibraryItems(
@@ -788,6 +804,7 @@ export default function FutianRoll() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            userId: currentUser?.id ?? null,
             messages: history.map((m) => ({
               role: m.role === "assistant" ? "assistant" : "user",
               content: m.text,
@@ -829,7 +846,7 @@ export default function FutianRoll() {
               : s
           )
         );
-        if (currentUser) {
+        if (shouldSyncChatsToCloud && currentUser) {
           void insertChatMessageInSupabase(currentUser.id, chatId, aiMsg);
         }
       } catch {
@@ -1360,7 +1377,7 @@ export default function FutianRoll() {
     setPrompt("");
 
     if (targetChatId) {
-      if (currentUser) {
+      if (shouldSyncChatsToCloud && currentUser) {
         const sessionTitle =
           sessions.find((s) => s.id === targetChatId)?.title || makeChatTitle(trimmed);
         void (async () => {
@@ -2062,11 +2079,17 @@ export default function FutianRoll() {
       // ignore storage errors
     }
     void (async () => {
-      const sbUser = await fetchCurrentSupabaseUser();
+      const [sbUser, liveSettings] = await Promise.all([
+        fetchCurrentSupabaseUser(),
+        loadPlatformSettingsFromSupabase(),
+      ]);
+      setPlatformSettings(liveSettings);
       if (!sbUser) return;
       setCurrentUser(sbUser);
+      const canCloudSync =
+        !liveSettings.cloudChatPremiumOnly || isUserPremium(sbUser);
       const [dbChats, dbReads] = await Promise.all([
-        loadUserChatsFromSupabase(sbUser.id),
+        canCloudSync ? loadUserChatsFromSupabase(sbUser.id) : Promise.resolve([]),
         loadUserReadUpdatesFromSupabase(sbUser.id),
       ]);
       if (dbChats.length > 0) {
@@ -4094,7 +4117,16 @@ export default function FutianRoll() {
             <LibraryView
               items={libraryItems}
               currentUser={currentUser}
+              canDownload={
+                !platformSettings.libraryDownloadPremiumOnly || userIsPremium
+              }
+              premiumFeeNgn={platformSettings.premiumFeeNgn}
+              premiumDays={platformSettings.premiumDays}
               onOpenAuth={handleOpenAuth}
+              onOpenSubscription={() => {
+                setSettingsSection("subscription");
+                setSettingsOpen(true);
+              }}
             />
           )}
 
@@ -5057,6 +5089,29 @@ export default function FutianRoll() {
                 <p className="mt-1 text-[13.5px] text-foreground/60">
                   Manage your FUTIAN plan and billing
                 </p>
+
+                <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 text-[13.5px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">Current Plan</span>
+                    <span className="rounded-full bg-foreground px-3 py-0.5 text-[12px] font-semibold text-background">
+                      {userIsPremium ? "Premium" : "Free"}
+                    </span>
+                  </div>
+                  <div className="h-px bg-border-subtle" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground/60">Premium Price</span>
+                    <span className="font-semibold text-foreground">
+                      ₦{platformSettings.premiumFeeNgn.toLocaleString()} / {platformSettings.premiumDays} days
+                    </span>
+                  </div>
+                  <div className="h-px bg-border-subtle" />
+                  <ul className="flex flex-col gap-1.5 text-[12.5px] text-foreground/75">
+                    <li>• {platformSettings.premiumDailyAiLimit} AI questions/day (vs {platformSettings.freeDailyAiLimit} free / {platformSettings.guestDailyAiLimit} guest)</li>
+                    <li>• Download any Library PDF, image, video, or audio</li>
+                    <li>• Cloud Chat History synced across up to {platformSettings.maxDevices} devices</li>
+                    <li>• Ad-free experience across FUTIAN</li>
+                  </ul>
+                </div>
               </div>
             );
           }

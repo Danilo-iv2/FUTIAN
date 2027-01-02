@@ -42,7 +42,11 @@ type LibraryScope = "for-you" | "all";
 interface LibraryViewProps {
   items: LibraryItem[];
   currentUser: FutianUser | null;
+  canDownload?: boolean;
+  premiumFeeNgn?: number;
+  premiumDays?: number;
   onOpenAuth: (mode: "login" | "signup") => void;
+  onOpenSubscription?: () => void;
 }
 
 const MATERIAL_TYPE_LABELS: Record<LibraryMaterialType, string> = {
@@ -139,7 +143,11 @@ function useModalPresence(isOpen: boolean, durationMs = 200) {
 export default function LibraryView({
   items,
   currentUser,
+  canDownload = false,
+  premiumFeeNgn = 5000,
+  premiumDays = 30,
   onOpenAuth,
+  onOpenSubscription,
 }: LibraryViewProps) {
   const [scope, setScope] = useState<LibraryScope>(currentUser ? "for-you" : "all");
   const [query, setQuery] = useState("");
@@ -848,18 +856,37 @@ export default function LibraryView({
                     {copiedText ? "Copied" : "Copy"}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDownload(renderedItem)}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span>Download</span>
-                </button>
+                {canDownload ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(renderedItem)}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    <span>Download</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedItem(null);
+                      if (currentUser && onOpenSubscription) {
+                        onOpenSubscription();
+                      } else {
+                        onOpenAuth("signup");
+                      }
+                    }}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-[12.5px] font-semibold text-background transition-transform active:scale-95"
+                  >
+                    <span>
+                      Upgrade to Download (₦{premiumFeeNgn.toLocaleString()}/{premiumDays}d)
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>,

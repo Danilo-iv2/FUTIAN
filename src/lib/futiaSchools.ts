@@ -107,6 +107,11 @@ export interface FutianUser {
   departmentName: string;
   regNumber: string;
   password: string;
+  role?: "student" | "contributor" | "advertiser" | "admin";
+  contributorStatus?: "pending" | "approved" | "rejected" | "suspended" | null;
+  plan?: "free" | "premium";
+  planExpiresAt?: string | null;
+  suspended?: boolean;
   createdAt: number;
 }
 

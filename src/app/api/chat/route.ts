@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { getSupabaseServerClient } from "@/lib/supabase";
 
 interface IncomingMessage {
   role: "user" | "assistant";
@@ -26,6 +27,49 @@ export async function POST(req: Request) {
     }
 
     const rawBody = await req.text();
+    const body = JSON.parse(rawBody || "{}") as {
+      messages?: IncomingMessage[];
+      userId?: string | null;
+      studentContext?: {
+        school?: string;
+        department?: string;
+        level?: number;
+      } | null;
+    };
+
+    const sb = getSupabaseServerClient();
+    const backendSecret = process.env.FUTIAN_BACKEND_SECRET;
+    const validUserId =
+      typeof body.userId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        body.userId
+      )
+        ? body.userId
+        : null;
+
+    // Enforce Admin-configured daily AI limits (Guest: 3, Free: 5, Premium: 15)
+    if (sb && backendSecret) {
+      const { data: quota } = await sb.rpc("futian_check_ai_quota", {
+        p_user_id: validUserId,
+        p_client_key: ip,
+        p_secret: backendSecret,
+      });
+
+      if (quota && quota.allowed === false) {
+        const tier = String(quota.tier || "guest");
+        const limit = Number(quota.limit || 3);
+        let msg = `You've reached your daily limit of ${limit} AI questions.`;
+        if (tier === "guest") {
+          msg = `You've used all ${limit} free guest questions for today. Sign up for more daily questions or upgrade to Premium.`;
+        } else if (tier === "free") {
+          msg = `You've used all ${limit} free questions for today. Upgrade to FUTIAN Premium for more daily questions and unlimited Library downloads.`;
+        }
+        return NextResponse.json(
+          { error: msg, quotaExceeded: true, quota },
+          { status: 429 }
+        );
+      }
+    }
 
     // Forward to Railway backend when configured
     const railwayUrl = process.env.RAILWAY_API_URL?.replace(/\/$/, "");
@@ -52,15 +96,6 @@ export async function POST(req: Request) {
         { status: 503 }
       );
     }
-
-    const body = JSON.parse(rawBody || "{}") as {
-      messages?: IncomingMessage[];
-      studentContext?: {
-        school?: string;
-        department?: string;
-        level?: number;
-      } | null;
-    };
 
     const incoming = Array.isArray(body?.messages) ? body.messages : [];
     const sanitized = incoming
@@ -126,6 +161,10 @@ export async function POST(req: Request) {
 
     const data = (await upstream.json()) as {
       choices?: { message?: { content?: string } }[];
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+      };
     };
     const reply = data?.choices?.[0]?.message?.content?.trim();
 
@@ -134,6 +173,25 @@ export async function POST(req: Request) {
         { error: "Empty response from FUTIAN AI. Please retry." },
         { status: 502 }
       );
+    }
+
+    // Log token & estimated spend to Supabase for Admin Usage Monitor
+    if (sb && backendSecret) {
+      const promptTokens = Number(data.usage?.prompt_tokens ?? 0);
+      const completionTokens = Number(data.usage?.completion_tokens ?? 0);
+      // Approximate blended xAI non-reasoning pricing ($2 / 1M input, $6 / 1M output)
+      const estCostUsd =
+        (promptTokens * 2.0 + completionTokens * 6.0) / 1_000_000;
+      await sb.rpc("futian_log_usage", {
+        p_service: "ai_chat",
+        p_user_id: validUserId,
+        p_client_key: ip,
+        p_model: model,
+        p_prompt_tokens: promptTokens,
+        p_completion_tokens: completionTokens,
+        p_estimated_cost_usd: Number(estCostUsd.toFixed(6)),
+        p_secret: backendSecret,
+      });
     }
 
     return NextResponse.json({ reply });

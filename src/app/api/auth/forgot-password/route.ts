@@ -114,6 +114,17 @@ export async function POST(req: Request) {
       textContent: `Hi ${firstName}, your FUTIAN password reset code is ${code}. It expires in 15 minutes.`,
     });
 
+    await sb.rpc("futian_log_usage", {
+      p_service: "brevo_email",
+      p_user_id: null,
+      p_client_key: email,
+      p_model: "brevo-otp",
+      p_prompt_tokens: 0,
+      p_completion_tokens: 0,
+      p_estimated_cost_usd: 0,
+      p_secret: secret,
+    });
+
     return NextResponse.json({
       ok: true,
       message: `A 6-digit verification code has been sent to ${email}. Check your inbox (and spam folder).`,
