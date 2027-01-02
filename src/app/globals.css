@@ -772,3 +772,15 @@ body {
     inset 1px 0 0 var(--glass-sheen-mid),
     0 18px 48px var(--glass-shadow);
 }
+
+/* Remove browser default up/down spinner buttons on all number inputs across FUTIAN */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
