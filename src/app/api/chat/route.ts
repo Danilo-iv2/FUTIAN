@@ -186,7 +186,7 @@ export async function POST(req: Request) {
       }),
     });
 
-    if (!upstream.ok && upstream.status === 400) {
+    if (!upstream.ok) {
       upstream = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
