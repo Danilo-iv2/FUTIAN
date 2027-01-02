@@ -1,10 +1,20 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { sendBrevoEmail } from "@/lib/brevo";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { getSupabaseServerClient } from "@/lib/supabase";
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`otp:${ip}`, 5, 15 * 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many reset code requests. Please wait a few minutes and try again." },
+        { status: 429 }
+      );
+    }
+
     const rawBody = await req.text();
     const railwayUrl = process.env.RAILWAY_API_URL?.replace(/\/$/, "");
     if (railwayUrl) {

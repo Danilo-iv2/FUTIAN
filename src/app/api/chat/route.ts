@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 interface IncomingMessage {
   role: "user" | "assistant";
@@ -15,6 +16,15 @@ Guidelines:
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`chat:${ip}`, 20, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Please wait ${rl.retryAfterSec}s and try again.` },
+        { status: 429 }
+      );
+    }
+
     const rawBody = await req.text();
 
     // Forward to Railway backend when configured
