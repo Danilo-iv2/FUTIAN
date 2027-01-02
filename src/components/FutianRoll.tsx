@@ -8,6 +8,7 @@ import LibraryView, { type LibraryItem } from "@/components/LibraryView";
 import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
 import EditProfileForm from "@/components/EditProfileForm";
 import LegalModal from "@/components/LegalModal";
+import PasswordInput from "@/components/PasswordInput";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
   DEFAULT_PLATFORM_SETTINGS,
@@ -5223,24 +5224,21 @@ export default function FutianRoll() {
                         {secSuccess}
                       </p>
                     )}
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={secCurrentPass}
                       onChange={(e) => setSecCurrentPass(e.target.value)}
                       placeholder="Current password"
                       autoComplete="current-password"
                       className="w-full rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 text-[14px] text-foreground outline-none focus:border-foreground/30"
                     />
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={secNewPass}
                       onChange={(e) => setSecNewPass(e.target.value)}
                       placeholder="New password (min. 6 characters)"
                       autoComplete="new-password"
                       className="w-full rounded-[14px] border border-border-subtle bg-background/60 px-3 py-2 text-[14px] text-foreground outline-none focus:border-foreground/30"
                     />
-                    <input
-                      type="password"
+                    <PasswordInput
                       value={secConfirmPass}
                       onChange={(e) => setSecConfirmPass(e.target.value)}
                       placeholder="Retype new password"

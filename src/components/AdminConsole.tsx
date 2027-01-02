@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
+import PasswordInput from "@/components/PasswordInput";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
   DEFAULT_PLATFORM_SETTINGS,
@@ -984,8 +985,7 @@ export default function AdminConsole() {
                 <label className="text-[12px] font-medium text-foreground/65">
                   Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   autoComplete="off"
                   value={loginPassword}
@@ -1065,16 +1065,14 @@ export default function AdminConsole() {
             </form>
           ) : (
             <form onSubmit={handleForgotResetPass} className="mt-5 flex flex-col gap-3.5">
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={newResetPass}
                 onChange={(e) => setNewResetPass(e.target.value)}
                 placeholder="New password (min 6 chars)"
                 className={inputClass}
               />
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={confirmResetPass}
                 onChange={(e) => setConfirmResetPass(e.target.value)}
@@ -1934,24 +1932,21 @@ export default function AdminConsole() {
               className="liquid-glass-strong flex flex-col gap-3 rounded-[26px] p-5"
             >
               <h2 className="text-[16.5px] font-bold">Change Admin Password</h2>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={adminCurrPass}
                 onChange={(e) => setAdminCurrPass(e.target.value)}
                 placeholder="Current password"
                 className={inputClass}
               />
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={adminNewPass}
                 onChange={(e) => setAdminNewPass(e.target.value)}
                 placeholder="New password (min 6 chars)"
                 className={inputClass}
               />
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={adminConfPass}
                 onChange={(e) => setAdminConfPass(e.target.value)}
