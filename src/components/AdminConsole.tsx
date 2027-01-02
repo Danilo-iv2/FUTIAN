@@ -201,7 +201,9 @@ export default function AdminConsole() {
   // Library Upload form
   const [libTitle, setLibTitle] = useState("");
   const [libDesc, setLibDesc] = useState("");
-  const [libType, setLibType] = useState<AdminLibraryRow["material_type"]>("document");
+  const [libType, setLibType] = useState<
+    "mixed" | AdminLibraryRow["material_type"]
+  >("mixed");
   const [libAudience, setLibAudience] = useState<"everyone" | "targeted">("everyone");
   const [libSchools, setLibSchools] = useState<string[]>([]);
   const [libDepts, setLibDepts] = useState<string[]>([]);
@@ -657,11 +659,15 @@ export default function AdminConsole() {
       }
 
       const firstFile = uploadedAttachments[0] ?? null;
+      const resolvedMaterialType: AdminLibraryRow["material_type"] =
+        libType === "mixed"
+          ? firstFile?.type ?? "document"
+          : libType;
       const finalDescription =
         libDesc.trim() ||
         generateLibraryDescription({
           title: libTitle.trim(),
-          materialType: libType,
+          materialType: resolvedMaterialType,
           files: libFiles.map((f) => ({ name: f.name, type: f.type })),
           audience: libAudience,
           schoolCodes: libSchools,
@@ -682,7 +688,7 @@ export default function AdminConsole() {
         .insert({
           title: libTitle.trim(),
           description: finalDescription,
-          material_type: libType,
+          material_type: resolvedMaterialType,
           audience: libAudience,
           school_code: libAudience === "targeted" && libSchools[0] ? libSchools[0] : null,
           school_name: libAudience === "targeted" && primarySchool ? primarySchool.name : null,
@@ -1618,7 +1624,12 @@ export default function AdminConsole() {
                       setLibDesc(
                         generateLibraryDescription({
                           title: libTitle.trim(),
-                          materialType: libType,
+                          materialType:
+                            libType === "mixed"
+                              ? libFiles[0]
+                                ? detectAttachmentType(libFiles[0])
+                                : "document"
+                              : libType,
                           files: libFiles.map((f) => ({ name: f.name, type: f.type })),
                           audience: libAudience,
                           schoolCodes: libSchools,
@@ -1645,13 +1656,17 @@ export default function AdminConsole() {
                   label="Material Type"
                   placeholder="Type"
                   value={libType}
-                  onChange={(v) => setLibType(v as AdminLibraryRow["material_type"])}
+                  onChange={(v) => {
+                    setLibType(v as "mixed" | AdminLibraryRow["material_type"]);
+                    setLibFiles([]);
+                  }}
                   options={[
-                    { value: "document", label: "Document / PDF" },
-                    { value: "image", label: "Image (≤ 1 MB)" },
+                    { value: "mixed", label: "All Files (Mixed)" },
+                    { value: "document", label: "Document / PDF Only" },
+                    { value: "image", label: "Images Only (≤ 1 MB)" },
+                    { value: "video", label: "Videos Only" },
+                    { value: "audio", label: "Audio Only" },
                     { value: "text", label: "Text Note" },
-                    { value: "video", label: "Video" },
-                    { value: "audio", label: "Audio" },
                   ]}
                 />
                 <LiquidGlassSelect
@@ -1726,12 +1741,30 @@ export default function AdminConsole() {
                         : "Tap to choose one or more files"}
                     </span>
                     <span className="text-[11.5px] text-foreground/55">
-                      Select multiple PDFs, images (≤ 1 MB), videos, or audio at once
+                      {libType === "document"
+                        ? "PDF, DOCX, PPTX, XLSX, or TXT documents only"
+                        : libType === "image"
+                          ? "Images only (PNG, JPG, WebP — auto-compressed ≤ 1 MB)"
+                          : libType === "video"
+                            ? "Video files only (MP4, MOV, WebM)"
+                            : libType === "audio"
+                              ? "Audio files only (MP3, WAV, M4A)"
+                              : "Any mix of PDFs, images (≤ 1 MB), videos, or audio"}
                     </span>
                     <input
                       type="file"
                       multiple
-                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,image/*,video/*,audio/*,application/pdf"
+                      accept={
+                        libType === "document"
+                          ? ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,application/pdf"
+                          : libType === "image"
+                            ? "image/*"
+                            : libType === "video"
+                              ? "video/*"
+                              : libType === "audio"
+                                ? "audio/*"
+                                : ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,image/*,video/*,audio/*,application/pdf"
+                      }
                       onChange={(e) => {
                         const picked = Array.from(e.target.files ?? []);
                         if (picked.length > 0) {
