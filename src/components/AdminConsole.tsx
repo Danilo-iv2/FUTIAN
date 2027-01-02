@@ -238,6 +238,16 @@ export default function AdminConsole() {
     }, 3000);
   }, []);
 
+  // Lock background page scroll whenever an Admin detail modal is open
+  useEffect(() => {
+    if (!selectedUser && !selectedContrib && !selectedAd) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [selectedUser, selectedContrib, selectedAd]);
+
   // Theme sync
   useEffect(() => {
     try {
@@ -1661,9 +1671,9 @@ export default function AdminConsole() {
                     setLibFiles([]);
                   }}
                   options={[
-                    { value: "mixed", label: "All Files (Mixed)" },
-                    { value: "document", label: "Document / PDF Only" },
-                    { value: "image", label: "Images Only (≤ 1 MB)" },
+                    { value: "mixed", label: "All Files" },
+                    { value: "document", label: "Documents Only" },
+                    { value: "image", label: "Images Only" },
                     { value: "video", label: "Videos Only" },
                     { value: "audio", label: "Audio Only" },
                     { value: "text", label: "Text Note" },
@@ -1742,28 +1752,28 @@ export default function AdminConsole() {
                     </span>
                     <span className="text-[11.5px] text-foreground/55">
                       {libType === "document"
-                        ? "PDF, DOCX, PPTX, XLSX, or TXT documents only"
+                        ? "Documents only (PDF, Word, Excel, PowerPoint, TXT, etc.)"
                         : libType === "image"
-                          ? "Images only (PNG, JPG, WebP — auto-compressed ≤ 1 MB)"
+                          ? "Images only (compressed ≤ 1 MB)"
                           : libType === "video"
-                            ? "Video files only (MP4, MOV, WebM)"
+                            ? "Videos only"
                             : libType === "audio"
-                              ? "Audio files only (MP3, WAV, M4A)"
-                              : "Any mix of PDFs, images (≤ 1 MB), videos, or audio"}
+                              ? "Audio only"
+                              : "Any files (documents, images, videos, audio)"}
                     </span>
                     <input
                       type="file"
                       multiple
                       accept={
                         libType === "document"
-                          ? ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,application/pdf"
+                          ? ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.rtf,.odt,.ods,.odp,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                           : libType === "image"
                             ? "image/*"
                             : libType === "video"
                               ? "video/*"
                               : libType === "audio"
                                 ? "audio/*"
-                                : ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,image/*,video/*,audio/*,application/pdf"
+                                : "*/*"
                       }
                       onChange={(e) => {
                         const picked = Array.from(e.target.files ?? []);
