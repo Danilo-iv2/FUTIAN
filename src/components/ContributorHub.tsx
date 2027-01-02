@@ -109,8 +109,9 @@ export default function ContributorHub() {
   const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
   const [toast, setToast] = useState<string | null>(null);
 
-  // Auth mode: login | signup | forgot
+  // Auth mode: login | signup | forgot (persisted across refresh)
   const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">("login");
+  const [authModeHydrated, setAuthModeHydrated] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -228,19 +229,34 @@ export default function ContributorHub() {
     };
   }, [editingLib, editingUpd]);
 
-  // Restore active Hub tab across refresh
+  // Restore active Hub tab & auth mode across refresh
   useEffect(() => {
     try {
       const hashTab = window.location.hash.replace(/^#/, "").trim();
       const stored = window.localStorage.getItem(HUB_TAB_STORAGE_KEY);
       if (isHubTab(hashTab)) setActiveTab(hashTab);
       else if (isHubTab(stored)) setActiveTab(stored);
+
+      const savedAuthMode = window.sessionStorage.getItem("futian-hub-auth-mode");
+      if (savedAuthMode === "login" || savedAuthMode === "signup" || savedAuthMode === "forgot") {
+        setAuthMode(savedAuthMode);
+      }
     } catch {
       // ignore
     } finally {
       setTabHydrated(true);
+      setAuthModeHydrated(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!authModeHydrated) return;
+    try {
+      window.sessionStorage.setItem("futian-hub-auth-mode", authMode);
+    } catch {
+      // ignore
+    }
+  }, [authMode, authModeHydrated]);
 
   useEffect(() => {
     if (!tabHydrated) return;

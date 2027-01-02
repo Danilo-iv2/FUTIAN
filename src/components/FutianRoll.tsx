@@ -1021,6 +1021,7 @@ export default function FutianRoll() {
     campusUpdates: true,
     chatResponses: true,
     soundEffects: false,
+    deviceAlerts: false,
   });
   const searchPresence = useAnimatedPresence(searchOpen, 200);
   const historyPresence = useAnimatedPresence(historyOpen, 200);
@@ -2239,6 +2240,7 @@ export default function FutianRoll() {
             campusUpdates: Boolean(parsed.campusUpdates ?? true),
             chatResponses: Boolean(parsed.chatResponses ?? true),
             soundEffects: Boolean(parsed.soundEffects ?? false),
+            deviceAlerts: Boolean(parsed.deviceAlerts ?? false),
           });
         }
       }
@@ -2534,25 +2536,52 @@ export default function FutianRoll() {
     []
   );
 
-  const handleRequestDeviceNotifications = useCallback(async () => {
+  const handleToggleDeviceAlerts = useCallback(async () => {
     if (typeof window === "undefined" || !("Notification" in window)) {
       setNotifPermission("unsupported");
       return;
     }
-    try {
-      const perm = await window.Notification.requestPermission();
-      setNotifPermission(perm);
-      if (perm === "granted") {
-        void triggerNativeNotification(
-          "FUTIAN Alerts Enabled",
-          "You will now receive campus updates right in your notification bar.",
-          "futian-notif-enabled"
-        );
-      }
-    } catch {
-      // ignore
+    if (notifPrefs.deviceAlerts) {
+      // Turn OFF device notification bar alerts
+      setNotifPrefs((prev) => {
+        const next = { ...prev, deviceAlerts: false };
+        try {
+          window.localStorage.setItem("futian-notifications", JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return;
     }
-  }, [triggerNativeNotification]);
+
+    // Turn ON: request permission if not already granted
+    let perm = window.Notification.permission;
+    if (perm === "default") {
+      try {
+        perm = await window.Notification.requestPermission();
+      } catch {
+        return;
+      }
+    }
+    setNotifPermission(perm);
+    if (perm === "granted") {
+      setNotifPrefs((prev) => {
+        const next = { ...prev, deviceAlerts: true };
+        try {
+          window.localStorage.setItem("futian-notifications", JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      void triggerNativeNotification(
+        "FUTIAN Alerts Enabled",
+        "Campus updates will now appear in your notification bar. You can turn this off anytime in Settings.",
+        "futian-notif-enabled"
+      );
+    }
+  }, [notifPrefs.deviceAlerts, triggerNativeNotification]);
 
   // Live Supabase Realtime listener for newly published Campus Updates
   useEffect(() => {
@@ -2623,7 +2652,7 @@ export default function FutianRoll() {
               (lvls.length === 0 || lvls.includes(currentUser.level));
           }
 
-          if (matchesUser && notifPrefs.campusUpdates) {
+          if (matchesUser && notifPrefs.campusUpdates && notifPrefs.deviceAlerts) {
             void triggerNativeNotification(
               mapped.isUrgent ? `Urgent: ${mapped.title}` : `FUTIAN Update: ${mapped.title}`,
               mapped.body || "Tap to view the new campus update in FUTIAN.",
@@ -2637,7 +2666,7 @@ export default function FutianRoll() {
     return () => {
       void sb.removeChannel(channel);
     };
-  }, [currentUser, notifPrefs.campusUpdates, triggerNativeNotification]);
+  }, [currentUser, notifPrefs.campusUpdates, notifPrefs.deviceAlerts, triggerNativeNotification]);
 
   // Auto-logout this device if a 3rd device logged in and evicted it (max 2 devices)
   useEffect(() => {
@@ -6069,35 +6098,43 @@ export default function FutianRoll() {
                   Choose which alerts you want from FUTIAN
                 </p>
 
-                {/* Native Phone / Desktop Notification Bar Permission Card */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.04] p-4">
+                {/* Native Phone / Desktop Notification Bar Toggle Card */}
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.04] p-4">
                   <div className="min-w-0 flex-1">
                     <p className="text-[13.5px] font-semibold text-foreground">
                       Phone &amp; Browser Notification Bar
                     </p>
                     <p className="mt-0.5 text-[12px] text-foreground/60">
-                      {notifPermission === "granted"
-                        ? "Active — campus updates will appear in your phone/desktop notification shade."
-                        : notifPermission === "denied"
-                          ? "Blocked in browser settings. Allow notifications for FUTIAN in your browser site settings."
-                          : notifPermission === "unsupported"
-                            ? "This browser does not support OS notifications."
-                            : "Enable permission so FUTIAN updates show in your notification bar."}
+                      {notifPermission === "denied"
+                        ? "Blocked in browser settings. Allow notifications for FUTIAN in your browser site settings."
+                        : notifPermission === "unsupported"
+                          ? "This browser does not support OS notification bar alerts."
+                          : notifPrefs.deviceAlerts && notifPermission === "granted"
+                            ? "On — campus updates appear in your phone/desktop notification bar."
+                            : "Off — toggle on to receive updates in your phone/desktop notification bar."}
                     </p>
                   </div>
-                  {notifPermission === "default" && (
+                  {notifPermission !== "unsupported" && notifPermission !== "denied" && (
                     <button
                       type="button"
-                      onClick={() => void handleRequestDeviceNotifications()}
-                      className="shrink-0 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[12.5px] font-semibold text-background transition-transform active:scale-95"
+                      role="switch"
+                      aria-checked={notifPrefs.deviceAlerts && notifPermission === "granted"}
+                      aria-label="Toggle phone and browser notification bar alerts"
+                      onClick={() => void handleToggleDeviceAlerts()}
+                      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
+                        notifPrefs.deviceAlerts && notifPermission === "granted"
+                          ? "bg-foreground"
+                          : "bg-foreground/20"
+                      }`}
                     >
-                      Enable Alerts
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-background shadow-sm transition-transform duration-200 ${
+                          notifPrefs.deviceAlerts && notifPermission === "granted"
+                            ? "translate-x-6"
+                            : "translate-x-1"
+                        }`}
+                      />
                     </button>
-                  )}
-                  {notifPermission === "granted" && (
-                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-3 py-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      Enabled
-                    </span>
                   )}
                 </div>
 
