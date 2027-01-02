@@ -17,6 +17,38 @@ Priority Knowledge Rules:
 5. Be honest when official university information isn't confirmed and advise double-checking on portal.futia.edu.ng or futia.edu.ng. Remember FUTIAN is an independent student-built platform, not an official university authority.
 6. Keep formatting clean and easy to read on both mobile and desktop screens.`;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(req: Request) {
+  try {
+    const ip = getClientIp(req);
+    const url = new URL(req.url);
+    const rawUid = url.searchParams.get("userId") || "";
+    const validUserId = UUID_RE.test(rawUid) ? rawUid : null;
+    const sb = getSupabaseServerClient();
+    const backendSecret = process.env.FUTIAN_BACKEND_SECRET;
+
+    if (!sb || !backendSecret) {
+      return NextResponse.json({ used: 0, limit: validUserId ? 5 : 3, remaining: validUserId ? 5 : 3, tier: validUserId ? "free" : "guest" });
+    }
+
+    const { data: quota } = await sb.rpc("futian_check_ai_quota", {
+      p_user_id: validUserId,
+      p_client_key: ip,
+      p_secret: backendSecret,
+    });
+
+    const used = Number(quota?.used ?? 0);
+    const limit = Number(quota?.limit ?? (validUserId ? 5 : 3));
+    const remaining = Math.max(0, limit - used);
+    const tier = String(quota?.tier ?? (validUserId ? "free" : "guest"));
+
+    return NextResponse.json({ used, limit, remaining, tier });
+  } catch {
+    return NextResponse.json({ used: 0, limit: 3, remaining: 3, tier: "guest" });
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const ip = getClientIp(req);
@@ -50,6 +82,7 @@ export async function POST(req: Request) {
         : null;
 
     // Enforce Admin-configured daily AI limits (Guest: 3, Free: 5, Premium: 15, or custom code)
+    let quotaInfo: { used: number; limit: number; remaining: number; tier: string } | null = null;
     if (sb && backendSecret) {
       const { data: quota } = await sb.rpc("futian_check_ai_quota", {
         p_user_id: validUserId,
@@ -57,19 +90,24 @@ export async function POST(req: Request) {
         p_secret: backendSecret,
       });
 
-      if (quota && quota.allowed === false) {
+      if (quota) {
+        const used = Number(quota.used ?? 0);
+        const limit = Number(quota.limit ?? 3);
         const tier = String(quota.tier || "guest");
-        const limit = Number(quota.limit || 3);
-        let msg = `You've reached your daily limit of ${limit} AI questions.`;
-        if (tier === "guest") {
-          msg = `You've used all ${limit} free guest questions for today. Sign up for more daily questions or upgrade to Premium.`;
-        } else if (tier === "free") {
-          msg = `You've used all ${limit} free questions for today. Upgrade to FUTIAN Premium for more daily questions and unlimited Library downloads.`;
+        quotaInfo = { used, limit, remaining: Math.max(0, limit - used), tier };
+
+        if (quota.allowed === false) {
+          let msg = `You've reached your daily limit of ${limit} AI questions.`;
+          if (tier === "guest") {
+            msg = `You've used all ${limit} free guest questions for today. Sign up for more daily questions or upgrade to Premium.`;
+          } else if (tier === "free") {
+            msg = `You've used all ${limit} free questions for today. Upgrade to FUTIAN Premium for more daily questions and unlimited Library downloads.`;
+          }
+          return NextResponse.json(
+            { error: msg, quotaExceeded: true, quota: quotaInfo },
+            { status: 429 }
+          );
         }
-        return NextResponse.json(
-          { error: msg, quotaExceeded: true, quota },
-          { status: 429 }
-        );
       }
     }
 
@@ -245,7 +283,15 @@ export async function POST(req: Request) {
       });
     }
 
-    return NextResponse.json({ reply });
+    const nextQuota = quotaInfo
+      ? {
+          ...quotaInfo,
+          used: quotaInfo.used + 1,
+          remaining: Math.max(0, quotaInfo.limit - (quotaInfo.used + 1)),
+        }
+      : null;
+
+    return NextResponse.json({ reply, quota: nextQuota });
   } catch (err) {
     console.error("Chat API error:", err);
     return NextResponse.json(

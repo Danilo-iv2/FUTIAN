@@ -26,6 +26,7 @@ import {
   redeemCodeInSupabase,
   signOutFromSupabase,
   syncLocalChatsToSupabase,
+  trackAdEventInSupabase,
   updateChatMessageInSupabase,
   upsertChatSessionInSupabase,
   type PlatformPricingSettings,
@@ -681,6 +682,18 @@ export default function FutianRoll() {
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [redeemError, setRedeemError] = useState<string | null>(null);
   const [redeemSuccess, setRedeemSuccess] = useState<string | null>(null);
+  const [paystackBusy, setPaystackBusy] = useState(false);
+  const [paystackError, setPaystackError] = useState<string | null>(null);
+  const [paystackToast, setPaystackToast] = useState<string | null>(null);
+  const [aiQuota, setAiQuota] = useState<{
+    used: number;
+    limit: number;
+    remaining: number;
+    tier: string;
+  } | null>(null);
+  const [quotaPillVisible, setQuotaPillVisible] = useState(false);
+  const quotaTimerRef = useRef<number | null>(null);
+  const trackedAdImpressionsRef = useRef<Set<string>>(new Set());
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const userIsPremium = isUserPremium(currentUser);
@@ -842,7 +855,18 @@ export default function FutianRoll() {
         const data = (await res.json().catch(() => ({}))) as {
           reply?: string;
           error?: string;
+          quota?: { used: number; limit: number; remaining: number; tier: string } | null;
         };
+        if (data.quota) {
+          setAiQuota(data.quota);
+          setQuotaPillVisible(true);
+          if (quotaTimerRef.current) window.clearTimeout(quotaTimerRef.current);
+          if (data.quota.remaining > 2) {
+            quotaTimerRef.current = window.setTimeout(() => {
+              setQuotaPillVisible(false);
+            }, 5500);
+          }
+        }
         const replyText =
           res.ok && data.reply
             ? data.reply
@@ -2275,6 +2299,142 @@ export default function FutianRoll() {
     }
   }, []);
 
+  // Fetch live daily AI usage quota whenever user/plan changes
+  useEffect(() => {
+    const uid = currentUser?.id ? `?userId=${encodeURIComponent(currentUser.id)}` : "";
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/chat${uid}`);
+        if (!res.ok || cancelled) return;
+        const q = (await res.json()) as {
+          used?: number;
+          limit?: number;
+          remaining?: number;
+          tier?: string;
+        };
+        if (!cancelled && typeof q.limit === "number") {
+          setAiQuota({
+            used: Number(q.used ?? 0),
+            limit: q.limit,
+            remaining: Number(q.remaining ?? Math.max(0, q.limit - Number(q.used ?? 0))),
+            tier: String(q.tier ?? "guest"),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id, currentUser?.plan, currentUser?.planExpiresAt]);
+
+  // Verify Paystack redirect callback (?paystack_verify=1&reference=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get("reference") || params.get("trxref");
+    if (!params.get("paystack_verify") || !ref) return;
+
+    void (async () => {
+      try {
+        const sb = getSupabaseBrowserClient();
+        const sess = sb ? await sb.auth.getSession() : null;
+        const token = sess?.data?.session?.access_token;
+        if (!token) return;
+
+        const res = await fetch("/api/paystack/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ reference: ref }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          days?: number;
+          error?: string;
+        };
+        window.history.replaceState(null, "", window.location.pathname);
+        if (res.ok && data.ok) {
+          const refreshed = await fetchCurrentSupabaseUser();
+          if (refreshed) setCurrentUser(refreshed);
+          setPaystackToast(
+            `FUTIAN Premium activated for ${data.days ?? platformSettings.premiumDays} days!`
+          );
+          window.setTimeout(() => setPaystackToast(null), 5000);
+        } else {
+          setPaystackToast(data.error || "Could not verify Paystack payment.");
+          window.setTimeout(() => setPaystackToast(null), 5000);
+        }
+      } catch {
+        // ignore
+      }
+    })();
+  }, [platformSettings.premiumDays]);
+
+  // Track Ad impressions once per ad per session
+  useEffect(() => {
+    if (menuOpen && activeSidebarAd && !trackedAdImpressionsRef.current.has(activeSidebarAd.id)) {
+      trackedAdImpressionsRef.current.add(activeSidebarAd.id);
+      void trackAdEventInSupabase(activeSidebarAd.id, "impression");
+    }
+  }, [menuOpen, activeSidebarAd]);
+
+  useEffect(() => {
+    if (
+      welcomeFinished &&
+      activeWelcomeAd &&
+      !authOpen &&
+      !trackedAdImpressionsRef.current.has(activeWelcomeAd.id)
+    ) {
+      trackedAdImpressionsRef.current.add(activeWelcomeAd.id);
+      void trackAdEventInSupabase(activeWelcomeAd.id, "impression");
+    }
+  }, [welcomeFinished, activeWelcomeAd, authOpen]);
+
+  const handleStartPaystackCheckout = useCallback(async () => {
+    if (paystackBusy) return;
+    setPaystackError(null);
+    if (!currentUser) {
+      setSettingsOpen(false);
+      handleOpenAuth("login");
+      return;
+    }
+    setPaystackBusy(true);
+    try {
+      const sb = getSupabaseBrowserClient();
+      const sess = sb ? await sb.auth.getSession() : null;
+      const token = sess?.data?.session?.access_token;
+      if (!token) {
+        setPaystackError("Please log in again to continue.");
+        return;
+      }
+      const res = await fetch("/api/paystack/initialize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        authorizationUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.authorizationUrl) {
+        setPaystackError(data.error || "Could not start Paystack checkout.");
+        return;
+      }
+      window.location.href = data.authorizationUrl;
+    } catch {
+      setPaystackError("Network error while connecting to Paystack.");
+    } finally {
+      setPaystackBusy(false);
+    }
+  }, [currentUser, handleOpenAuth, paystackBusy]);
+
   const handleAuthSuccess = useCallback(
     (user: FutianUser) => {
       setCurrentUser(user);
@@ -3190,6 +3350,7 @@ export default function FutianRoll() {
                     target="_blank"
                     rel="noopener noreferrer"
                     tabIndex={menuOpen ? 0 : -1}
+                    onClick={() => void trackAdEventInSupabase(activeSidebarAd.id, "click")}
                     className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[11.5px] font-semibold text-background transition-transform active:scale-95"
                   >
                     {activeSidebarAd.ctaLabel || "Learn more"}
@@ -3707,6 +3868,47 @@ export default function FutianRoll() {
               }}
             >
               {/* Liquid Glass chat input bar (Chat tab only; hides on Library, Update, and Map) */}
+              {/* Subtle floating Daily AI Usage Pill (appears right after sending, or stays pinned when <= 2 left) */}
+              {activeTab === "chat" &&
+                aiQuota &&
+                (aiQuota.remaining <= 2 || quotaPillVisible) && (
+                  <div className="mb-2 flex justify-center">
+                    <div
+                      className={`liquid-glass-chip flex items-center gap-2 rounded-full px-3.5 py-1 text-[12px] font-medium shadow-sm transition-all ${
+                        aiQuota.remaining === 0
+                          ? "border-red-500/35 text-red-500"
+                          : aiQuota.remaining <= 2
+                            ? "border-amber-500/35 text-amber-600 dark:text-amber-400"
+                            : "text-foreground/75"
+                      }`}
+                    >
+                      <span>
+                        {aiQuota.remaining === 0
+                          ? `Daily limit reached (${aiQuota.used}/${aiQuota.limit}) · Resets at midnight`
+                          : `${aiQuota.remaining} of ${aiQuota.limit} ${
+                              aiQuota.remaining === 1 ? "question" : "questions"
+                            } left today`}
+                      </span>
+                      {aiQuota.remaining <= 2 && !userIsPremium && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (currentUser) {
+                              setSettingsSection("subscription");
+                              setSettingsOpen(true);
+                            } else {
+                              handleOpenAuth("signup");
+                            }
+                          }}
+                          className="cursor-pointer rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-semibold text-background active:scale-95"
+                        >
+                          {currentUser ? "Upgrade" : "Sign up"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
               <form
                 ref={formRef}
                 autoComplete="off"
@@ -5144,9 +5346,24 @@ export default function FutianRoll() {
                   <div className="flex items-center justify-between">
                     <span className="text-foreground/60">Your Daily AI Limit</span>
                     <span className="font-semibold text-foreground">
-                      {activeAiLimit} questions / day
+                      {aiQuota
+                        ? `${aiQuota.used} / ${aiQuota.limit} used today (${aiQuota.remaining} left)`
+                        : `${activeAiLimit} questions / day`}
                     </span>
                   </div>
+                  {aiQuota && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                      <div
+                        className="h-full rounded-full bg-foreground transition-all duration-300"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round((aiQuota.used / Math.max(1, aiQuota.limit)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                   <div className="h-px bg-border-subtle" />
                   <div className="flex items-center justify-between">
                     <span className="text-foreground/60">Premium Price</span>
@@ -5160,6 +5377,27 @@ export default function FutianRoll() {
                     <li>• Unlimited Library downloads + Download All (vs {platformSettings.freeDailyDownloadLimit} free/day)</li>
                     <li>• Ad-free experience across FUTIAN</li>
                   </ul>
+
+                  {paystackError && (
+                    <p className="text-[12.5px] font-medium text-red-500">
+                      {paystackError}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={paystackBusy}
+                    onClick={() => void handleStartPaystackCheckout()}
+                    className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background transition-transform active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {paystackBusy
+                      ? "Connecting to Paystack…"
+                      : !currentUser
+                        ? "Log in to Upgrade"
+                        : userIsPremium
+                          ? `Extend Premium (+${platformSettings.premiumDays}d · ₦${platformSettings.premiumFeeNgn.toLocaleString()})`
+                          : `Pay ₦${platformSettings.premiumFeeNgn.toLocaleString()} with Paystack`}
+                  </button>
                 </div>
 
                 {/* One-time Redemption Code box */}
@@ -5248,7 +5486,9 @@ export default function FutianRoll() {
                   Data control
                 </h3>
                 <p className="mt-1 text-[13.5px] text-foreground/60">
-                  Manage your temporary chat data on this device
+                  {currentUser
+                    ? "Manage your cloud-synced chat history across devices"
+                    : "Manage your temporary chat data on this device"}
                 </p>
 
                 <div className="mt-6 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -6309,6 +6549,7 @@ export default function FutianRoll() {
                   href={activeWelcomeAd.ctaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => void trackAdEventInSupabase(activeWelcomeAd.id, "click")}
                   className="flex w-full items-center justify-center rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background transition-transform active:scale-[0.98]"
                 >
                   {activeWelcomeAd.ctaLabel || "Open"}
@@ -6322,6 +6563,15 @@ export default function FutianRoll() {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Paystack verification toast */}
+      {paystackToast && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[140] flex justify-center px-4">
+          <div className="liquid-glass-strong pointer-events-auto max-w-[90vw] rounded-full px-5 py-2.5 text-center text-[13px] font-medium text-foreground shadow-lg">
+            {paystackToast}
           </div>
         </div>
       )}

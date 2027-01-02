@@ -586,6 +586,18 @@ export async function deleteAllUserChatsInSupabase(
   await sb.from("chat_sessions").delete().eq("user_id", userId);
 }
 
+export async function trackAdEventInSupabase(
+  adId: string,
+  event: "impression" | "click"
+): Promise<void> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb || !adId) return;
+  await sb.rpc("futian_track_ad_event", {
+    p_ad_id: adId,
+    p_event: event,
+  });
+}
+
 export async function loadUserReadUpdatesFromSupabase(
   userId: string
 ): Promise<string[]> {
