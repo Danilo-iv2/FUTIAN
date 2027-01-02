@@ -17,6 +17,7 @@ export const metadata: Metadata = {
   title: "FUTIAN",
   description:
     "Federal University of Technology Intelligent Assistant Network — AI campus assistant, study library, campus updates, and navigation.",
+  manifest: "/manifest.json",
 };
 
 export const viewport: Viewport = {

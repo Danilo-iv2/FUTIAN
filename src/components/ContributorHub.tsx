@@ -198,7 +198,14 @@ export default function ContributorHub() {
   const [editUpdDurationUnit, setEditUpdDurationUnit] = useState<PopupDurationUnit>("hours");
   const [savingUpdEdit, setSavingUpdEdit] = useState(false);
 
-  // Profile password change
+  // Profile edit & password change
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [epSurname, setEpSurname] = useState("");
+  const [epFirstName, setEpFirstName] = useState("");
+  const [epMiddleName, setEpMiddleName] = useState("");
+  const [epCategory, setEpCategory] = useState("student");
+  const [epRoleNote, setEpRoleNote] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
   const [currPass, setCurrPass] = useState("");
   const [newPass, setNewPass] = useState("");
   const [confPass, setConfPass] = useState("");
@@ -316,12 +323,13 @@ export default function ContributorHub() {
     setChecking(true);
     try {
       const u = await fetchCurrentSupabaseUser();
+      // Keep Admin Console session isolated so Admin never auto-logs into Contributor Hub
+      if (!u || u.role === "admin") {
+        setUser(null);
+        return;
+      }
       setUser(u);
-      if (
-        u &&
-        (u.role === "admin" ||
-          (u.role === "contributor" && u.contributorStatus === "approved"))
-      ) {
+      if (u.role === "contributor" && u.contributorStatus === "approved") {
         await loadMyContributions(u.id);
       }
     } finally {
@@ -336,8 +344,8 @@ export default function ContributorHub() {
   const isApprovedContributor = Boolean(
     user &&
       !user.suspended &&
-      (user.role === "admin" ||
-        (user.role === "contributor" && user.contributorStatus === "approved"))
+      user.role === "contributor" &&
+      user.contributorStatus === "approved"
   );
 
   // Contributor Sign Up (rate-limited via /api/hub/signup)
@@ -434,12 +442,13 @@ export default function ContributorHub() {
         setAuthError(res.error || "Invalid email or password.");
         return;
       }
+      if (res.user.role === "admin") {
+        setAuthError("Please use a Contributor account to sign in here.");
+        return;
+      }
       setUser(res.user);
       setLoginPassword("");
-      if (
-        res.user.role === "admin" ||
-        (res.user.role === "contributor" && res.user.contributorStatus === "approved")
-      ) {
+      if (res.user.role === "contributor" && res.user.contributorStatus === "approved") {
         void loadMyContributions(res.user.id);
       }
     } finally {
@@ -981,6 +990,64 @@ export default function ContributorHub() {
     setMyUpdates((prev) => prev.filter((item) => item.id !== u.id));
     setConfirmDeleteUpdId(null);
     showToast("Update & media removed.");
+  };
+
+  const openEditProfile = () => {
+    if (!user) return;
+    setEpSurname(user.surname || "");
+    setEpFirstName(user.firstName || (user.otherNames || "").split(/\s+/)[0] || "");
+    setEpMiddleName(
+      user.middleName || (user.otherNames || "").split(/\s+/).slice(1).join(" ") || ""
+    );
+    setEpCategory(user.contributorCategory || "student");
+    setEpRoleNote(user.contributorNote || "");
+    setEditProfileOpen(true);
+  };
+
+  const handleSaveContributorProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || savingProfile) return;
+    const cleanS = epSurname.trim();
+    const cleanF = epFirstName.trim();
+    const cleanM = epMiddleName.trim();
+    if (!cleanS || !cleanF || !cleanM) {
+      showToast("Surname, First Name, and Middle Name are required.");
+      return;
+    }
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setSavingProfile(true);
+    try {
+      const catLabel =
+        epCategory === "staff"
+          ? "Staff / Official"
+          : epCategory === "student"
+            ? "Student"
+            : "Others";
+      const { error } = await sb
+        .from("profiles")
+        .update({
+          surname: cleanS,
+          first_name: cleanF,
+          middle_name: cleanM,
+          other_names: `${cleanF} ${cleanM}`,
+          contributor_category: epCategory,
+          contributor_note: epRoleNote.trim() || null,
+          school_name: catLabel,
+          department_name: epRoleNote.trim() || catLabel,
+        })
+        .eq("id", user.id);
+
+      if (error) {
+        showToast(error.message || "Could not update profile.");
+        return;
+      }
+      await refreshProfile();
+      setEditProfileOpen(false);
+      showToast("Contributor profile updated.");
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -2069,6 +2136,85 @@ export default function ContributorHub() {
                 <p className="rounded-[14px] border border-border-subtle bg-foreground/[0.03] px-3.5 py-2 text-[13px] text-foreground/80">
                   Role / Note: <strong>{user.contributorNote}</strong>
                 </p>
+              )}
+
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={openEditProfile}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-4 py-1.5 text-[12.5px] font-semibold text-foreground/85 hover:text-foreground active:scale-95"
+                >
+                  Edit Profile
+                </button>
+              </div>
+
+              {editProfileOpen && (
+                <form
+                  onSubmit={handleSaveContributorProfile}
+                  className="flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[14.5px] font-bold">Edit Profile Details</h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditProfileOpen(false)}
+                      className="cursor-pointer text-[12px] font-medium text-foreground/60 hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      required
+                      value={epSurname}
+                      onChange={(e) => setEpSurname(e.target.value)}
+                      placeholder="Surname"
+                      className={inputClass}
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={epFirstName}
+                      onChange={(e) => setEpFirstName(e.target.value)}
+                      placeholder="First Name"
+                      className={inputClass}
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={epMiddleName}
+                      onChange={(e) => setEpMiddleName(e.target.value)}
+                      placeholder="Middle Name"
+                      className={inputClass}
+                    />
+                  </div>
+                  <LiquidGlassSelect
+                    label="Contributor Category"
+                    placeholder="Select category"
+                    value={epCategory}
+                    onChange={setEpCategory}
+                    options={[
+                      { value: "student", label: "Student" },
+                      { value: "staff", label: "Staff / Official" },
+                      { value: "others", label: "Others" },
+                    ]}
+                  />
+                  <input
+                    type="text"
+                    value={epRoleNote}
+                    onChange={(e) => setEpRoleNote(e.target.value)}
+                    placeholder="Department / Role Note (e.g. 200L CPE Course Rep)"
+                    className={inputClass}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="self-start cursor-pointer rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background active:scale-95 disabled:opacity-50"
+                  >
+                    {savingProfile ? "Saving…" : "Save Profile"}
+                  </button>
+                </form>
               )}
 
               <div className="grid grid-cols-3 gap-2.5 text-center">

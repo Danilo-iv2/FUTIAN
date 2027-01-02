@@ -1,0 +1,10 @@
+{
+  "name": "FUTIAN — Intelligent Assistant Network",
+  "short_name": "FUTIAN",
+  "description": "Federal University of Technology Intelligent Assistant Network — AI assistant, study library, and live campus updates.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f5f7",
+  "theme_color": "#0a0a0c",
+  "orientation": "portrait-primary"
+}

@@ -702,6 +702,10 @@ export default function FutianRoll() {
   const [urgentHandled, setUrgentHandled] = useState(false);
   const [dontShowUrgentAgain, setDontShowUrgentAgain] = useState(false);
   const [pendingRedirectToUpdates, setPendingRedirectToUpdates] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<
+    "default" | "granted" | "denied" | "unsupported"
+  >("default");
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const userIsPremium = isUserPremium(currentUser);
@@ -2463,6 +2467,177 @@ export default function FutianRoll() {
       }
     })();
   }, [platformSettings.premiumDays]);
+
+  // Register Service Worker, listen for notification clicks, and subscribe to Realtime Campus Updates
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!("Notification" in window)) {
+      setNotifPermission("unsupported");
+    } else {
+      setNotifPermission(window.Notification.permission);
+    }
+
+    // Open Updates tab directly when launched via notification click (/?tab=update)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "update") {
+      setActiveTab("update");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          swRegRef.current = reg;
+        })
+        .catch(() => {});
+
+      const onSwMessage = (ev: MessageEvent) => {
+        if (ev.data?.type === "FUTIAN_OPEN_UPDATES") {
+          setActiveTab("update");
+        }
+      };
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+      return () => {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      };
+    }
+  }, []);
+
+  const triggerNativeNotification = useCallback(
+    async (title: string, body: string, tag: string) => {
+      if (typeof window === "undefined" || !("Notification" in window)) return;
+      if (window.Notification.permission !== "granted") return;
+      try {
+        const reg =
+          swRegRef.current ||
+          ("serviceWorker" in navigator
+            ? await navigator.serviceWorker.ready.catch(() => null)
+            : null);
+        if (reg && typeof reg.showNotification === "function") {
+          await reg.showNotification(title, {
+            body,
+            tag,
+            data: { url: "/?tab=update" },
+          });
+          return;
+        }
+        const n = new window.Notification(title, { body, tag });
+        n.onclick = () => {
+          window.focus();
+          setActiveTab("update");
+        };
+      } catch {
+        // ignore OS notification errors
+      }
+    },
+    []
+  );
+
+  const handleRequestDeviceNotifications = useCallback(async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setNotifPermission("unsupported");
+      return;
+    }
+    try {
+      const perm = await window.Notification.requestPermission();
+      setNotifPermission(perm);
+      if (perm === "granted") {
+        void triggerNativeNotification(
+          "FUTIAN Alerts Enabled",
+          "You will now receive campus updates right in your notification bar.",
+          "futian-notif-enabled"
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [triggerNativeNotification]);
+
+  // Live Supabase Realtime listener for newly published Campus Updates
+  useEffect(() => {
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    const channel = sb
+      .channel("futian-live-updates")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "updates" },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          if (!row || row.status !== "published") return;
+          const mapped: UpdateItem = {
+            id: String(row.id),
+            title: String(row.title ?? ""),
+            body: typeof row.body === "string" ? row.body : undefined,
+            imageUrl: typeof row.image_url === "string" ? row.image_url : undefined,
+            category: (row.category ?? "general") as UpdateItem["category"],
+            audience: (row.audience ?? "everyone") as UpdateItem["audience"],
+            schoolCode: typeof row.school_code === "string" ? row.school_code : undefined,
+            schoolCodes: Array.isArray(row.school_codes) ? (row.school_codes as string[]) : undefined,
+            departmentCode:
+              typeof row.department_code === "string" ? row.department_code : undefined,
+            departmentCodes: Array.isArray(row.department_codes)
+              ? (row.department_codes as string[])
+              : undefined,
+            level: typeof row.level === "number" ? row.level : undefined,
+            levels: Array.isArray(row.levels) ? (row.levels as number[]) : undefined,
+            postedBy: String(row.poster_name ?? "FUTIAN"),
+            posterRole: (row.poster_role === "Contributor"
+              ? "Contributor"
+              : "Admin") as UpdateItem["posterRole"],
+            createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+            isUrgent: Boolean(row.is_urgent),
+            popupExpiresAt:
+              typeof row.popup_expires_at === "string" ? row.popup_expires_at : null,
+          };
+
+          setUpdateItems((prev) =>
+            prev.some((u) => u.id === mapped.id) ? prev : [mapped, ...prev]
+          );
+
+          // Check if update matches this user's School/Dept/Level before alerting
+          let matchesUser = mapped.audience === "everyone";
+          if (!matchesUser && currentUser) {
+            const schools =
+              mapped.schoolCodes && mapped.schoolCodes.length > 0
+                ? mapped.schoolCodes
+                : mapped.schoolCode
+                  ? [mapped.schoolCode]
+                  : [];
+            const depts =
+              mapped.departmentCodes && mapped.departmentCodes.length > 0
+                ? mapped.departmentCodes
+                : mapped.departmentCode
+                  ? [mapped.departmentCode]
+                  : [];
+            const lvls =
+              mapped.levels && mapped.levels.length > 0
+                ? mapped.levels
+                : typeof mapped.level === "number"
+                  ? [mapped.level]
+                  : [];
+            matchesUser =
+              (schools.length === 0 || schools.includes(currentUser.schoolCode)) &&
+              (depts.length === 0 || depts.includes(currentUser.departmentCode)) &&
+              (lvls.length === 0 || lvls.includes(currentUser.level));
+          }
+
+          if (matchesUser && notifPrefs.campusUpdates) {
+            void triggerNativeNotification(
+              mapped.isUrgent ? `Urgent: ${mapped.title}` : `FUTIAN Update: ${mapped.title}`,
+              mapped.body || "Tap to view the new campus update in FUTIAN.",
+              `futian-upd-${mapped.id}`
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void sb.removeChannel(channel);
+    };
+  }, [currentUser, notifPrefs.campusUpdates, triggerNativeNotification]);
 
   // Auto-logout this device if a 3rd device logged in and evicted it (max 2 devices)
   useEffect(() => {
@@ -5894,7 +6069,39 @@ export default function FutianRoll() {
                   Choose which alerts you want from FUTIAN
                 </p>
 
-                <div className="mt-5 flex flex-col divide-y divide-border-subtle rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4">
+                {/* Native Phone / Desktop Notification Bar Permission Card */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.04] p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-semibold text-foreground">
+                      Phone &amp; Browser Notification Bar
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-foreground/60">
+                      {notifPermission === "granted"
+                        ? "Active — campus updates will appear in your phone/desktop notification shade."
+                        : notifPermission === "denied"
+                          ? "Blocked in browser settings. Allow notifications for FUTIAN in your browser site settings."
+                          : notifPermission === "unsupported"
+                            ? "This browser does not support OS notifications."
+                            : "Enable permission so FUTIAN updates show in your notification bar."}
+                    </p>
+                  </div>
+                  {notifPermission === "default" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestDeviceNotifications()}
+                      className="shrink-0 cursor-pointer rounded-full bg-foreground px-4 py-2 text-[12.5px] font-semibold text-background transition-transform active:scale-95"
+                    >
+                      Enable Alerts
+                    </button>
+                  )}
+                  {notifPermission === "granted" && (
+                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-3 py-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Enabled
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-col divide-y divide-border-subtle rounded-[18px] border border-border-subtle bg-foreground/[0.03] px-4">
                   {items.map((item) => {
                     const enabled = notifPrefs[item.key];
                     return (
