@@ -47,7 +47,12 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
           "Approved advertisements displayed on FUTIAN are reviewed before publishing to help keep the platform sustainable. Displaying an ad does not mean FUTIAN or the university endorses the advertiser's product or service. Always exercise your own judgment when clicking external links or transacting with third-party advertisers.",
       },
       {
-        heading: "6. Acceptable Use & Account Security",
+        heading: "6. Student Identity Verification & One-Account Policy",
+        body:
+          "To prevent duplicate or fraudulent accounts and keep free student limits fair for everyone, FUTIAN limits each student to one verified account tied to their unique registration number. During sign-up (or when requesting sensitive profile edits such as Surname, School, or Department), you voluntarily upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF or image) for automated real-time AI verification. By uploading a document, you confirm that it genuinely belongs to you and consent to automated AI inspection strictly to match your registration number and surname. Submitting forged, handwritten, altered, or another student's documents is strictly prohibited and may result in permanent account suspension. FUTIAN performs this check independently as a software platform and does not verify records with or represent the FUTIA administration.",
+      },
+      {
+        heading: "7. Acceptable Use & Account Security",
         body:
           "You are responsible for keeping your account password secure and for using FUTIAN respectfully. Abuse, spam, impersonation, automated scraping, or attempts to disrupt the platform may result in account suspension or removal.",
       },
@@ -66,20 +71,25 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
       {
         heading: "2. Information You Provide & Why We Use It",
         body:
-          "When you create an account, you provide your name, email address, date of birth, school/faculty, department, year of admission, level, and registration number. We use this information strictly to run your account and personalize your experience (for example, powering the 'For You' filters in Library and Updates so you see materials relevant to your department and level). During sign-up (or sensitive profile edits), you upload an official FUTIA ID card photo, portal profile screenshot, or digital school fee receipt so FUTIAN can confirm your registration number and prevent duplicate accounts — that verification document is inspected in real time and immediately discarded; it is never stored on our servers.",
+          "When you create an account, you provide your name, email address, date of birth, school/faculty, department, year of admission, level, and registration number. We use this information strictly to run your account and personalize your experience (for example, powering the 'For You' filters in Library and Updates and tailoring AI answers to your department and level).",
       },
       {
-        heading: "3. Advertising & Privacy",
+        heading: "3. Student Verification Documents (Zero-Storage Policy)",
+        body:
+          "When you upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF/image) to verify your account or sensitive profile changes, the file is transmitted securely over HTTPS, inspected in memory by our automated AI verification service strictly to confirm document authenticity and match your registration number and surname, and IMMEDIATELY discarded once the check finishes. FUTIAN does NOT store, archive, log, or share your ID card, portal screenshot, receipt image/PDF, passport photograph, or payment/bursary financial details.",
+      },
+      {
+        heading: "4. Advertising & Privacy",
         body:
           "Ads displayed on FUTIAN are general admin-approved placements. Advertisers do not receive your name, email, registration number, chat history, or private account details.",
       },
       {
-        heading: "4. Storage, Control & Data Deletion",
+        heading: "5. Storage, Control & Data Deletion",
         body:
           "You remain in full control of your data. From Settings and More, you can edit your profile at any time, export or delete your chat history, or permanently delete your account. Signed-in student profiles, chat history, and update read status are stored securely in Supabase Cloud.",
       },
       {
-        heading: "5. Policy Updates & Contact",
+        heading: "6. Policy Updates & Contact",
         body:
           "As FUTIAN grows (including cloud database sync, Contributor Hub, Ad Center, and Premium subscriptions), we will keep this Privacy Policy updated to reflect how each feature handles data. For any privacy questions or removal requests, email hellofutian@gmail.com.",
       },

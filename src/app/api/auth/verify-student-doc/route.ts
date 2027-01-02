@@ -99,7 +99,56 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. DIGITAL PDF VERIFICATION (e.g. Bursary School Fee Receipt PDF from portal.futia.edu.ng)
+    const xaiKey = process.env.XAI_API_KEY;
+    if (!xaiKey) {
+      return NextResponse.json(
+        {
+          verified: false,
+          reason: "Verification service is not configured right now.",
+        },
+        { status: 503 }
+      );
+    }
+
+    const baseUrl = (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(
+      /\/$/,
+      ""
+    );
+    const model = process.env.XAI_MODEL || "grok-4.20-0309-non-reasoning";
+
+    const verificationPrompt = `You are a strict student document verification officer for FUTIA (Federal University of Technology, Ikot Abasi, Nigeria).
+
+Inspect the uploaded ${isPdf ? "digital PDF text" : "image"} carefully and return ONLY a valid JSON object (no markdown fences, no extra prose) with this exact schema:
+{
+  "isOfficialFutiaDocument": boolean,
+  "isHandwrittenOrFake": boolean,
+  "documentType": "id_card" | "portal_screenshot" | "fee_receipt_pdf" | "fee_receipt_screenshot" | "admission_or_registration" | "invalid",
+  "extractedRegNumber": string | null,
+  "extractedFullName": string | null,
+  "surnameMatches": boolean,
+  "reason": string
+}
+
+Expected student details:
+- Expected Registration Number: "${expectedReg}"
+- Expected Surname: "${expectedSurname}"
+- Expected First Name: "${expectedFirstName}"
+
+Accepted genuine FUTIA documents:
+1. Physical FUTIA Student ID Card photo (shows "FEDERAL UNIVERSITY OF TECHNOLOGY, IKOT ABASI (FUTIA)", passport photo, student name, reg number like 23/SEET/EEE/003, department, school code, "STUDENT" banner — may be in a blue/clear ID holder or slightly angled).
+2. FUTIA Integrated Portal screenshot (portal.futia.edu.ng — "FUTIA Integrated Portal", "Basic Profile", Reg/Matriculation No, Full-Name, Faculty, Department, Level, Passport photo).
+3. FUTIA Bursary Digital School Fee Receipt PDF or screenshot ("FEDERAL UNIVERSITY OF TECHNOLOGY, IKOT ABASI", "BURSARY DEPARTMENT", Reg/Matriculation No, Full-Name, Receipt Number, School Charges breakdown).
+4. Official FUTIA Admission Letter or Course Registration form (PDF or screenshot).
+
+STRICT REJECTION RULES:
+- Set "isHandwrittenOrFake": true and "isOfficialFutiaDocument": false if the upload is handwritten on paper/notebook/whiteboard, typed in a phone Notes app/WhatsApp/Word/Paint, a fake text-only PDF someone typed up themselves without official FUTIA Bursary/Portal structure, or obviously forged.
+- Set "isOfficialFutiaDocument": false if it belongs to another university or is a random/blurry unreadable file.
+- Compare "extractedRegNumber" carefully character-by-character.
+- Set "surnameMatches": true ONLY if "${expectedSurname}" clearly appears in the student's name on the document (ignore case and name order like "ANIETIE, Daniel Inyene" vs "Daniel Inyene ANIETIE").
+- Write a short, polite, clear "reason" explaining the result.`;
+
+    let messageContent: unknown;
+
     if (isPdf) {
       const buf = new Uint8Array(await file.arrayBuffer());
       let extractedText = "";
@@ -121,120 +170,15 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const upper = extractedText.toUpperCase();
-      const hasFutiaHeader =
-        upper.includes("FEDERAL UNIVERSITY OF TECHNOLOGY") ||
-        upper.includes("IKOT ABASI") ||
-        upper.includes("FUTIA");
-      const hasOfficialMarkers =
-        upper.includes("BURSARY") ||
-        upper.includes("RECEIPT") ||
-        upper.includes("MATRICULATION") ||
-        upper.includes("SCHOOL CHARGES") ||
-        upper.includes("ADMISSION") ||
-        upper.includes("COURSE REGISTRATION") ||
-        upper.includes("PORTAL");
-
-      if (!hasFutiaHeader || !hasOfficialMarkers) {
-        return NextResponse.json(
-          {
-            verified: false,
-            reason:
-              "This PDF does not appear to be an official FUTIA digital receipt or portal document.",
-          },
-          { status: 422 }
-        );
-      }
-
-      // Extract all FUTIA-format reg numbers from PDF text (e.g. 26/SEET/CPE/067)
-      const regMatches = upper.match(/\b\d{2}\/[A-Z]{3,5}\/[A-Z]{2,4}\/\d{2,5}\b/g) || [];
-      const uniqueRegs = Array.from(new Set(regMatches));
-      const matchedReg = uniqueRegs.find((r) => regsMatch(expectedReg, r)) ?? null;
-
-      if (!matchedReg) {
-        const foundHint =
-          uniqueRegs.length > 0 ? ` (found ${uniqueRegs[0]})` : "";
-        return NextResponse.json(
-          {
-            verified: false,
-            extractedRegNumber: uniqueRegs[0] ?? null,
-            reason: `The registration number on this PDF${foundHint} does not match ${expectedReg}.`,
-          },
-          { status: 422 }
-        );
-      }
-
-      const cleanSurnameUpper = expectedSurname.toUpperCase();
-      if (!upper.includes(cleanSurnameUpper)) {
-        return NextResponse.json(
-          {
-            verified: false,
-            extractedRegNumber: matchedReg,
-            reason: `The surname "${expectedSurname}" does not appear on this FUTIA document. Please upload your own document.`,
-          },
-          { status: 422 }
-        );
-      }
-
-      return NextResponse.json({
-        verified: true,
-        documentType: "FUTIA Digital PDF Receipt",
-        extractedRegNumber: matchedReg,
-        reason: "Verified against your official FUTIA digital PDF.",
-      });
+      messageContent = `${verificationPrompt}\n\n--- EXTRACTED PDF TEXT (${file.name}) ---\n${extractedText.slice(0, 18000)}`;
+    } else {
+      const imgBuf = Buffer.from(await file.arrayBuffer());
+      const dataUrl = `data:${mime || "image/jpeg"};base64,${imgBuf.toString("base64")}`;
+      messageContent = [
+        { type: "text", text: verificationPrompt },
+        { type: "image_url", image_url: { url: dataUrl } },
+      ];
     }
-
-    // 2. IMAGE VERIFICATION via Grok 4.2 Vision (ID Card, Portal Screenshot, Digital Receipt Screenshot)
-    const xaiKey = process.env.XAI_API_KEY;
-    if (!xaiKey) {
-      return NextResponse.json(
-        {
-          verified: false,
-          reason: "Verification service is not configured right now.",
-        },
-        { status: 503 }
-      );
-    }
-
-    const imgBuf = Buffer.from(await file.arrayBuffer());
-    const dataUrl = `data:${mime || "image/jpeg"};base64,${imgBuf.toString("base64")}`;
-
-    const baseUrl = (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(
-      /\/$/,
-      ""
-    );
-    const model = process.env.XAI_MODEL || "grok-4.20-0309-non-reasoning";
-
-    const verificationPrompt = `You are a strict student document verification officer for FUTIA (Federal University of Technology, Ikot Abasi, Nigeria).
-
-Inspect the uploaded image carefully and return ONLY a valid JSON object (no markdown fences, no extra prose) with this exact schema:
-{
-  "isOfficialFutiaDocument": boolean,
-  "isHandwrittenOrFake": boolean,
-  "documentType": "id_card" | "portal_screenshot" | "fee_receipt_screenshot" | "admission_or_registration" | "invalid",
-  "extractedRegNumber": string | null,
-  "extractedFullName": string | null,
-  "surnameMatches": boolean,
-  "reason": string
-}
-
-Expected student details:
-- Expected Registration Number: "${expectedReg}"
-- Expected Surname: "${expectedSurname}"
-- Expected First Name: "${expectedFirstName}"
-
-Accepted genuine FUTIA documents:
-1. Physical FUTIA Student ID Card photo (shows "FEDERAL UNIVERSITY OF TECHNOLOGY, IKOT ABASI (FUTIA)", passport photo, student name, reg number like 23/SEET/EEE/003, department, school code, "STUDENT" banner — may be in a blue/clear ID holder or slightly angled).
-2. FUTIA Integrated Portal screenshot (portal.futia.edu.ng — "FUTIA Integrated Portal", "Basic Profile", Reg/Matriculation No, Full-Name, Faculty, Department, Level, Passport photo).
-3. FUTIA Bursary Digital School Fee Receipt screenshot ("FEDERAL UNIVERSITY OF TECHNOLOGY, IKOT ABASI", "BURSARY DEPARTMENT", Reg/Matriculation No, Full-Name, Receipt Number, School Charges).
-4. Official FUTIA Admission Letter or Course Registration form screenshot.
-
-STRICT REJECTION RULES:
-- Set "isHandwrittenOrFake": true and "isOfficialFutiaDocument": false if the image is handwritten on paper/notebook/whiteboard, typed in a phone Notes app/WhatsApp/Word/Paint, a blank screen with typed text, or obviously forged.
-- Set "isOfficialFutiaDocument": false if it belongs to another university or is a random/blurry unreadable photo.
-- Compare "extractedRegNumber" carefully character-by-character.
-- Set "surnameMatches": true ONLY if "${expectedSurname}" clearly appears in the student's name on the document (ignore case and name order like "ANIETIE, Daniel Inyene" vs "Daniel Inyene ANIETIE").
-- Write a short, polite, clear "reason" explaining the result.`;
 
     const upstream = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -249,10 +193,7 @@ STRICT REJECTION RULES:
         messages: [
           {
             role: "user",
-            content: [
-              { type: "text", text: verificationPrompt },
-              { type: "image_url", image_url: { url: dataUrl } },
-            ],
+            content: messageContent,
           },
         ],
       }),
