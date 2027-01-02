@@ -47,6 +47,7 @@ export interface PlatformPricingSettings {
   guestDailyAiLimit: number;
   freeDailyAiLimit: number;
   premiumDailyAiLimit: number;
+  freeDailyDownloadLimit: number;
   maxDevices: number;
   libraryDownloadPremiumOnly: boolean;
   cloudChatPremiumOnly: boolean;
@@ -61,9 +62,10 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformPricingSettings = {
   guestDailyAiLimit: 3,
   freeDailyAiLimit: 5,
   premiumDailyAiLimit: 15,
+  freeDailyDownloadLimit: 1,
   maxDevices: 2,
-  libraryDownloadPremiumOnly: true,
-  cloudChatPremiumOnly: true,
+  libraryDownloadPremiumOnly: false,
+  cloudChatPremiumOnly: false,
   hideAdsForPremium: true,
   sidebarAdRateNgn: 15000,
   welcomeModalAdRateNgn: 25000,
@@ -543,6 +545,29 @@ export async function markUpdateReadInSupabase(
   await sb
     .from("update_reads")
     .upsert({ user_id: userId, update_id: updateId }, { onConflict: "user_id,update_id" });
+}
+
+export async function requestLibraryDownloadInSupabase(
+  itemId: string
+): Promise<{ allowed: boolean; tier?: string; error?: string }> {
+  const sb = getSupabaseBrowserClient();
+  if (!sb) return { allowed: true };
+
+  const { data, error } = await sb.rpc("futian_record_library_download", {
+    p_item_id: itemId,
+  });
+
+  if (error) {
+    return {
+      allowed: false,
+      error: error.message || "Could not verify download limit.",
+    };
+  }
+  return {
+    allowed: Boolean(data?.allowed),
+    tier: typeof data?.tier === "string" ? data.tier : undefined,
+    error: typeof data?.error === "string" ? data.error : undefined,
+  };
 }
 
 export async function redeemCodeInSupabase(

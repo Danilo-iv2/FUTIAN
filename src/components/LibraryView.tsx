@@ -8,6 +8,7 @@ import {
   STUDENT_LEVELS,
   type FutianUser,
 } from "@/lib/futiaSchools";
+import { requestLibraryDownloadInSupabase } from "@/lib/futianDb";
 
 export type LibraryMaterialType =
   | "document"
@@ -54,6 +55,7 @@ interface LibraryViewProps {
   items: LibraryItem[];
   currentUser: FutianUser | null;
   canDownload?: boolean;
+  freeDailyDownloadLimit?: number;
   premiumFeeNgn?: number;
   premiumDays?: number;
   onOpenAuth: (mode: "login" | "signup") => void;
@@ -170,6 +172,7 @@ export default function LibraryView({
   items,
   currentUser,
   canDownload = false,
+  freeDailyDownloadLimit = 1,
   premiumFeeNgn = 5000,
   premiumDays = 30,
   onOpenAuth,
@@ -189,6 +192,8 @@ export default function LibraryView({
   const [sortOpen, setSortOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<LibraryItem | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadingBusy, setDownloadingBusy] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
 
   const sortPresence = useModalPresence(sortOpen, 200);
@@ -317,30 +322,75 @@ export default function LibraryView({
     sortBy,
   ]);
 
-  const handleDownload = (item: LibraryItem) => {
-    if (item.fileUrl) {
+  const triggerAttachmentDownload = async (
+    itemId: string,
+    url: string,
+    fileName: string
+  ) => {
+    if (downloadingBusy) return;
+    setDownloadError(null);
+    setDownloadingBusy(true);
+    try {
+      const check = await requestLibraryDownloadInSupabase(itemId);
+      if (!check.allowed) {
+        setDownloadError(
+          check.error ||
+            "Daily download limit reached. Upgrade to Premium for unlimited downloads."
+        );
+        return;
+      }
       const a = document.createElement("a");
-      a.href = item.fileUrl;
-      a.download = item.fileName || item.title;
+      a.href = url;
+      a.download = fileName;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      return;
+    } finally {
+      setDownloadingBusy(false);
     }
-    if (item.type === "text" && item.textContent) {
-      const blob = new Blob([`${item.title}\n\n${item.textContent}`], {
-        type: "text/plain;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${item.title.replace(/[^a-z0-9-_]+/gi, "_")}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+  };
+
+  const handleDownload = async (item: LibraryItem) => {
+    if (downloadingBusy) return;
+    setDownloadError(null);
+    setDownloadingBusy(true);
+    try {
+      const check = await requestLibraryDownloadInSupabase(item.id);
+      if (!check.allowed) {
+        setDownloadError(
+          check.error ||
+            "Daily download limit reached. Upgrade to Premium for unlimited downloads."
+        );
+        return;
+      }
+      if (item.fileUrl) {
+        const a = document.createElement("a");
+        a.href = item.fileUrl;
+        a.download = item.fileName || item.title;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        return;
+      }
+      if (item.type === "text" && item.textContent) {
+        const blob = new Blob([`${item.title}\n\n${item.textContent}`], {
+          type: "text/plain;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${item.title.replace(/[^a-z0-9-_]+/gi, "_")}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } finally {
+      setDownloadingBusy(false);
     }
   };
 
@@ -916,19 +966,42 @@ export default function LibraryView({
                             )}
                           </div>
                         </div>
-                        {canDownload && (
-                          <a
-                            href={att.url}
-                            download={att.name}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="liquid-glass-chip shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-foreground active:scale-95"
+                        {(canDownload || (currentUser && freeDailyDownloadLimit > 0)) && (
+                          <button
+                            type="button"
+                            disabled={downloadingBusy}
+                            onClick={() =>
+                              void triggerAttachmentDownload(
+                                renderedItem.id,
+                                att.url,
+                                att.name
+                              )
+                            }
+                            className="liquid-glass-chip shrink-0 cursor-pointer rounded-full px-3 py-1 text-[12px] font-semibold text-foreground active:scale-95 disabled:opacity-50"
                           >
                             Download
-                          </a>
+                          </button>
                         )}
                       </div>
                     ))}
+                  </div>
+                )}
+                {downloadError && (
+                  <div className="flex flex-col gap-2 rounded-[16px] border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[12.5px] text-red-500">
+                    <p className="font-medium">{downloadError}</p>
+                    {onOpenSubscription && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDownloadError(null);
+                          setSelectedItem(null);
+                          onOpenSubscription();
+                        }}
+                        className="self-start cursor-pointer rounded-full bg-foreground px-3.5 py-1 text-[12px] font-semibold text-background"
+                      >
+                        Upgrade to Premium (₦{premiumFeeNgn.toLocaleString()}/{premiumDays}d)
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -946,6 +1019,7 @@ export default function LibraryView({
                 {canDownload ? (
                   <button
                     type="button"
+                    disabled={downloadingBusy}
                     onClick={() => {
                       if (renderedItem.files && renderedItem.files.length > 1) {
                         renderedItem.files.forEach((att, idx) => {
@@ -961,10 +1035,10 @@ export default function LibraryView({
                           }, idx * 250);
                         });
                       } else {
-                        handleDownload(renderedItem);
+                        void handleDownload(renderedItem);
                       }
                     }}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95 disabled:opacity-50"
                   >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -977,6 +1051,39 @@ export default function LibraryView({
                         : "Download"}
                     </span>
                   </button>
+                ) : currentUser && freeDailyDownloadLimit > 0 ? (
+                  renderedItem.files && renderedItem.files.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedItem(null);
+                        onOpenSubscription?.();
+                      }}
+                      className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-[12.5px] font-semibold text-background transition-transform active:scale-95"
+                    >
+                      <span>
+                        Premium for Download All ({freeDailyDownloadLimit} free file/day above)
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={downloadingBusy}
+                      onClick={() => void handleDownload(renderedItem)}
+                      className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background transition-transform active:scale-95 disabled:opacity-50"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                      </svg>
+                      <span>
+                        {downloadingBusy
+                          ? "Checking…"
+                          : `Download (${freeDailyDownloadLimit} free/day)`}
+                      </span>
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -991,7 +1098,9 @@ export default function LibraryView({
                     className="flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-[12.5px] font-semibold text-background transition-transform active:scale-95"
                   >
                     <span>
-                      Upgrade to Download (₦{premiumFeeNgn.toLocaleString()}/{premiumDays}d)
+                      {currentUser
+                        ? `Upgrade to Download (₦${premiumFeeNgn.toLocaleString()}/${premiumDays}d)`
+                        : "Sign up for 1 free download/day"}
                     </span>
                   </button>
                 )}

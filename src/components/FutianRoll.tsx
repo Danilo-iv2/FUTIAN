@@ -4139,7 +4139,8 @@ export default function FutianRoll() {
             <LibraryView
               items={libraryItems}
               currentUser={currentUser}
-              canDownload={canDownloadLibrary}
+              canDownload={userIsPremium && (activeCustom?.allowLibraryDownload ?? true)}
+              freeDailyDownloadLimit={platformSettings.freeDailyDownloadLimit}
               premiumFeeNgn={platformSettings.premiumFeeNgn}
               premiumDays={platformSettings.premiumDays}
               onOpenAuth={handleOpenAuth}
@@ -5151,7 +5152,7 @@ export default function FutianRoll() {
                   <div className="h-px bg-border-subtle" />
                   <ul className="flex flex-col gap-1.5 text-[12.5px] text-foreground/75">
                     <li>• {platformSettings.premiumDailyAiLimit} AI questions/day (vs {platformSettings.freeDailyAiLimit} free / {platformSettings.guestDailyAiLimit} guest)</li>
-                    <li>• Download any Library PDF, image, video, or audio</li>
+                    <li>• Unlimited Library downloads + Download All (vs {platformSettings.freeDailyDownloadLimit} free/day)</li>
                     <li>• Cloud Chat History synced across up to {platformSettings.maxDevices} devices</li>
                     <li>• Ad-free experience across FUTIAN</li>
                   </ul>

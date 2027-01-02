@@ -2318,6 +2318,23 @@ export default function AdminConsole() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-medium text-foreground/65">
+                  Free Signed-Up Library Downloads / Day
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={platformSettings.freeDailyDownloadLimit}
+                  onChange={(e) =>
+                    setPlatformSettings((p) => ({
+                      ...p,
+                      freeDailyDownloadLimit: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">
                   Max Active Devices / Account
                 </label>
                 <input
