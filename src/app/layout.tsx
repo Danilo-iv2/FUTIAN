@@ -14,7 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "FUTIAN",
-  description: "FUTIAN web app",
+  description:
+    "Federal University of Technology Intelligent Assistant Network — AI campus assistant, study library, campus updates, and navigation.",
 };
 
 export const viewport: Viewport = {

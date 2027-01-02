@@ -4,8 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { generateLiquidGlassMaps, type LiquidGlassMaps } from "@/lib/liquidGlass";
 import AuthPage, { type AuthViewMode } from "@/components/AuthPage";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
-import LibraryView from "@/components/LibraryView";
+import LibraryView, { type LibraryItem } from "@/components/LibraryView";
 import UpdatesView, { type UpdateItem } from "@/components/UpdatesView";
+import EditProfileForm from "@/components/EditProfileForm";
 import {
   formatDobDisplay,
   getUserFirstName,
@@ -51,6 +52,18 @@ type SideMenuId =
 interface ChatMessage {
   id: string;
   text: string;
+  role?: "user" | "assistant";
+}
+
+interface ApprovedAd {
+  id: string;
+  title: string;
+  body?: string;
+  imageUrl?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  sponsorName?: string;
+  placement: "sidebar" | "welcome-modal";
 }
 
 interface ChatSession {
@@ -131,6 +144,7 @@ type SettingsSection =
   | "security"
   | "notification"
   | "account"
+  | "subscription"
   | "about";
 
 const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
@@ -140,6 +154,7 @@ const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
   { id: "notification", label: "Notification" },
   { id: "security", label: "Security" },
   { id: "account", label: "Account" },
+  { id: "subscription", label: "Subscription" },
   { id: "help", label: "Help and support" },
   { id: "about", label: "About FUTIAN" },
 ];
@@ -152,6 +167,7 @@ interface GlobalSearchItem {
   keywords: string[];
   chatId?: string;
   messageId?: string;
+  settingsTarget?: SettingsSection | "ad-center";
 }
 
 const SEARCH_FILTERS: { id: SearchFilter; label: string }[] = [
@@ -623,9 +639,28 @@ export default function FutianRoll() {
   const [themeMode, setThemeMode] = useState<ThemeMode>("system");
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [currentUser, setCurrentUser] = useState<FutianUser | null>(null);
+  const [libraryItems] = useState<LibraryItem[]>([]);
   const [updateItems] = useState<UpdateItem[]>([]);
+  const [approvedAds] = useState<ApprovedAd[]>([]);
+  const [dismissedAdIds, setDismissedAdIds] = useState<string[]>([]);
+  const [welcomeFinished, setWelcomeFinished] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
+  const activeSidebarAd =
+    approvedAds.find(
+      (ad) => ad.placement === "sidebar" && !dismissedAdIds.includes(ad.id)
+    ) ?? null;
+  const activeWelcomeAd =
+    approvedAds.find(
+      (ad) => ad.placement === "welcome-modal" && !dismissedAdIds.includes(ad.id)
+    ) ?? null;
+  const handleDismissAd = useCallback((id: string) => {
+    setDismissedAdIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+  const handleRetryAssistantMessage = useCallback((_msg: ChatMessage) => {
+    // Ready to trigger AI regeneration once the AI backend is connected
+  }, []);
   const handleMarkUpdateRead = useCallback((id: string) => {
     setReadUpdateIds((prev) => {
       if (prev.includes(id)) return prev;
@@ -2089,8 +2124,13 @@ export default function FutianRoll() {
         handleSelectTab("map");
         closeMenu();
       } else if (item.category === "settings") {
+        if (item.settingsTarget === "ad-center") {
+          window.location.href = "/ad-center";
+          return;
+        }
         setActiveMenuItem("settings");
-        setSettingsSection(null);
+        setEditingProfile(false);
+        setSettingsSection(item.settingsTarget ?? null);
         setSettingsOpen(true);
       }
     },
@@ -2321,6 +2361,7 @@ export default function FutianRoll() {
       } else {
         rafRef.current = null;
         scheduleMaskTracking(250);
+        setWelcomeFinished(true);
       }
     };
 
@@ -2751,6 +2792,61 @@ export default function FutianRoll() {
               </button>
             );
           })}
+
+          {/* Approved Sidebar Ad Slot (only shown when an admin-approved sidebar ad exists) */}
+          {activeSidebarAd && (
+            <div
+              className="mt-3 transition-all duration-200"
+              style={{
+                opacity: menuOpen ? 1 : 0,
+                transform: menuOpen ? "translate3d(0, 0, 0)" : "translate3d(-10px, 0, 0)",
+              }}
+            >
+              <div className="liquid-glass relative overflow-hidden rounded-[20px] p-3">
+                <button
+                  type="button"
+                  tabIndex={menuOpen ? 0 : -1}
+                  onClick={() => handleDismissAd(activeSidebarAd.id)}
+                  aria-label="Close ad"
+                  className="absolute right-2 top-2 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-background/75 text-foreground/70 backdrop-blur-md transition-colors hover:text-foreground active:scale-90"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+                <span className="inline-block rounded-full bg-foreground/8 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-foreground/55">
+                  Sponsored
+                </span>
+                {activeSidebarAd.imageUrl && (
+                  <img
+                    src={activeSidebarAd.imageUrl}
+                    alt={activeSidebarAd.title}
+                    className="mt-2 h-24 w-full rounded-[12px] object-cover"
+                  />
+                )}
+                <p className="mt-2 pr-5 text-[13px] font-semibold leading-snug text-foreground">
+                  {activeSidebarAd.title}
+                </p>
+                {activeSidebarAd.body && (
+                  <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-foreground/65">
+                    {activeSidebarAd.body}
+                  </p>
+                )}
+                {activeSidebarAd.ctaUrl && (
+                  <a
+                    href={activeSidebarAd.ctaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    tabIndex={menuOpen ? 0 : -1}
+                    className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[11.5px] font-semibold text-background transition-transform active:scale-95"
+                  >
+                    {activeSidebarAd.ctaLabel || "Learn more"}
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="mt-auto flex flex-col gap-1.5 border-t border-border-subtle pt-3">
             <button
@@ -3695,7 +3791,7 @@ export default function FutianRoll() {
           {/* Library tab view (empty by default until connected to database) */}
           {activeTab === "library" && (
             <LibraryView
-              items={[]}
+              items={libraryItems}
               currentUser={currentUser}
               onOpenAuth={handleOpenAuth}
             />
@@ -3731,15 +3827,20 @@ export default function FutianRoll() {
                   <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4">
                 {messages.map((msg) => {
                   const isCopied = copiedMessageId === msg.id;
+                  const isAssistant = msg.role === "assistant";
                   return (
                     <div
                       key={msg.id}
-                      className="chat-bubble-enter flex flex-col items-end gap-1.5"
+                      className={`chat-bubble-enter flex flex-col gap-1.5 ${
+                        isAssistant ? "items-start" : "items-end"
+                      }`}
                     >
                       <div
                         data-chat-bubble
                         data-chat-msg-id={msg.id}
-                        className={`chat-bubble-user max-w-[85%] rounded-[22px] rounded-br-[6px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere]${
+                        className={`chat-bubble-user max-w-[85%] rounded-[22px] px-4 py-2.5 text-[15px] leading-[1.45] text-foreground whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
+                          isAssistant ? "rounded-bl-[6px]" : "rounded-br-[6px]"
+                        }${
                           highlightedMessageId === msg.id ? " chat-bubble-pulse" : ""
                         }`}>
                         {findInChatOpen && findQuery.trim()
@@ -3753,7 +3854,11 @@ export default function FutianRoll() {
                           : msg.text}
                       </div>
 
-                      <div className="flex items-center gap-1.5 pr-0.5">
+                      <div
+                        className={`flex items-center gap-1.5 ${
+                          isAssistant ? "pl-0.5" : "pr-0.5"
+                        }`}
+                      >
                         <button
                           type="button"
                           data-chat-action
@@ -3794,29 +3899,55 @@ export default function FutianRoll() {
                           <span>{isCopied ? "Copied" : "Copy"}</span>
                         </button>
 
-                        <button
-                          type="button"
-                          data-chat-action
-                          onClick={() => handleOpenEdit(msg)}
-                          aria-label="Edit message"
-                          className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
-                        >
-                          <svg
-                            width="13.5"
-                            height="13.5"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
+                        {isAssistant ? (
+                          <button
+                            type="button"
+                            data-chat-action
+                            onClick={() => handleRetryAssistantMessage(msg)}
+                            aria-label="Retry response"
+                            className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
                           >
-                            <path d="M12 20h9" />
-                            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-                          </svg>
-                          <span>Edit</span>
-                        </button>
+                            <svg
+                              width="13.5"
+                              height="13.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                              <path d="M3 3v5h5" />
+                            </svg>
+                            <span>Retry</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-chat-action
+                            onClick={() => handleOpenEdit(msg)}
+                            aria-label="Edit message"
+                            className="liquid-glass-chip flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-foreground/85 backdrop-blur-[8px] transition-all duration-150 hover:text-foreground active:scale-95"
+                          >
+                            <svg
+                              width="13.5"
+                              height="13.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                            <span>Edit</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -3923,7 +4054,127 @@ export default function FutianRoll() {
           });
         }
 
-        const allItems = [...chatItems];
+        const librarySearchItems: GlobalSearchItem[] = libraryItems.map((item) => ({
+          id: `lib-${item.id}`,
+          category: "library",
+          title: item.title,
+          subtitle: item.description || "Library material",
+          keywords: [
+            item.title,
+            item.description,
+            item.type,
+            item.schoolCode ?? "",
+            item.departmentCode ?? "",
+            item.level ? `${item.level} level` : "",
+          ],
+        }));
+
+        const updateSearchItems: GlobalSearchItem[] = updateItems.map((item) => ({
+          id: `upd-${item.id}`,
+          category: "updates",
+          title: item.title,
+          subtitle: item.body || "Campus update",
+          keywords: [
+            item.title,
+            item.body ?? "",
+            item.category,
+            item.schoolCode ?? "",
+            item.departmentCode ?? "",
+          ],
+        }));
+
+        // Settings shortcuts only appear when the user actively types a query (never as readymade defaults)
+        const settingsSearchItems: GlobalSearchItem[] = q
+          ? [
+              {
+                id: "set-appearance",
+                category: "settings",
+                title: "Appearance",
+                subtitle: "Theme (System, Light, Dark) & background watermark",
+                keywords: ["theme", "dark", "light", "system", "watermark", "appearance"],
+                settingsTarget: "appearance",
+              },
+              {
+                id: "set-voice",
+                category: "settings",
+                title: "Voice & audio",
+                subtitle: "Dictation language & auto-stop silence timer",
+                keywords: ["voice", "mic", "microphone", "speech", "audio", "dictation"],
+                settingsTarget: "voice",
+              },
+              {
+                id: "set-data",
+                category: "settings",
+                title: "Data control",
+                subtitle: "Export or clear chat history",
+                keywords: ["data", "clear", "delete", "export", "history", "privacy"],
+                settingsTarget: "data-control",
+              },
+              {
+                id: "set-notification",
+                category: "settings",
+                title: "Notification",
+                subtitle: "Campus updates, chat responses & sound effects",
+                keywords: ["notification", "alerts", "sound", "updates"],
+                settingsTarget: "notification",
+              },
+              {
+                id: "set-security",
+                category: "settings",
+                title: "Security",
+                subtitle: "Password & account security",
+                keywords: ["security", "password", "change password"],
+                settingsTarget: "security",
+              },
+              {
+                id: "set-account",
+                category: "settings",
+                title: "Account",
+                subtitle: "Student profile, edit profile, log out",
+                keywords: ["account", "profile", "edit", "reg number", "level", "department"],
+                settingsTarget: "account",
+              },
+              {
+                id: "set-subscription",
+                category: "settings",
+                title: "Subscription",
+                subtitle: "Plan & premium features",
+                keywords: ["subscription", "premium", "plan", "billing", "payment", "upgrade"],
+                settingsTarget: "subscription",
+              },
+              {
+                id: "set-help",
+                category: "settings",
+                title: "Help and support",
+                subtitle: "Contact FUTIAN support (hellofutian@gmail.com)",
+                keywords: ["help", "support", "contact", "email", "hellofutian"],
+                settingsTarget: "help",
+              },
+              {
+                id: "set-about",
+                category: "settings",
+                title: "About FUTIAN",
+                subtitle: "Version, disclaimer & official links",
+                keywords: ["about", "disclaimer", "version", "futian", "legal"],
+                settingsTarget: "about",
+              },
+              {
+                id: "set-ad-center",
+                category: "settings",
+                title: "Ad Center",
+                subtitle: "Open the FUTIAN Advertiser Portal",
+                keywords: ["ad", "ads", "advertise", "ad center", "sponsor", "campaign"],
+                settingsTarget: "ad-center",
+              },
+            ]
+          : [];
+
+        const allItems = [
+          ...chatItems,
+          ...librarySearchItems,
+          ...updateSearchItems,
+          ...settingsSearchItems,
+        ];
         const filtered = allItems.filter((item) => {
           if (searchFilter !== "all" && item.category !== searchFilter) return false;
           if (!q) return true;
@@ -4228,6 +4479,13 @@ export default function FutianRoll() {
                   <path d="M5 20a7 7 0 0 1 14 0" />
                 </svg>
               );
+            case "subscription":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="5" width="20" height="14" rx="2.5" />
+                  <path d="M2 10h20" />
+                </svg>
+              );
           }
         };
 
@@ -4447,6 +4705,28 @@ export default function FutianRoll() {
                     </a>
                   </div>
                 </div>
+
+                <div className="mt-4 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-foreground/55">
+                    Disclaimer
+                  </p>
+                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground/65">
+                    FUTIAN (Federal University of Technology Intelligent Assistant Network) is an independent student-built platform and is not officially affiliated with, endorsed by, or operated by the Federal University of Technology, Ikot Abasi (FUTIA) administration.
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "subscription") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Subscription
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Manage your FUTIAN plan and billing
+                </p>
               </div>
             );
           }
@@ -4779,14 +5059,53 @@ export default function FutianRoll() {
                 </div>
               );
             }
+            if (editingProfile) {
+              return (
+                <div className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                        Edit Profile
+                      </h3>
+                      <p className="mt-0.5 text-[13px] text-foreground/60">
+                        Update your student details and academic info
+                      </p>
+                    </div>
+                  </div>
+                  <EditProfileForm
+                    user={currentUser}
+                    onCancel={() => setEditingProfile(false)}
+                    onSaved={(updated) => {
+                      setCurrentUser(updated);
+                      setEditingProfile(false);
+                    }}
+                  />
+                </div>
+              );
+            }
+
             return (
               <div className="flex flex-col">
-                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
-                  Account
-                </h3>
-                <p className="mt-1 text-[13.5px] text-foreground/60">
-                  Your FUTIAN student profile stored on this device
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                      Account
+                    </h3>
+                    <p className="mt-1 text-[13.5px] text-foreground/60">
+                      Your FUTIAN student profile stored on this device
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteAccount(false);
+                      setEditingProfile(true);
+                    }}
+                    className="liquid-glass-chip shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                  >
+                    Edit profile
+                  </button>
+                </div>
 
                 <div className="mt-5 flex flex-col gap-3 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
@@ -4996,6 +5315,7 @@ export default function FutianRoll() {
                         type="button"
                         onClick={() => {
                           setSettingsSection(item.id);
+                          setEditingProfile(false);
                           setConfirmClearAll(false);
                         }}
                         aria-current={isSelected ? "page" : undefined}
@@ -5422,6 +5742,78 @@ export default function FutianRoll() {
           onClose={handleCloseAuth}
           onAuthSuccess={handleAuthSuccess}
         />
+      )}
+
+      {/* Post-Welcome Approved Ad Modal (only pops up after welcome roll finishes when an approved ad exists) */}
+      {welcomeFinished && activeWelcomeAd && !authOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeWelcomeAd.title}
+          onClick={() => handleDismissAd(activeWelcomeAd.id)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4 backdrop-blur-[5px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong edit-modal-enter relative flex w-full max-w-[420px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="rounded-full bg-foreground/8 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-foreground/60">
+                Sponsored{activeWelcomeAd.sponsorName ? ` · ${activeWelcomeAd.sponsorName}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleDismissAd(activeWelcomeAd.id)}
+                aria-label="Close ad"
+                className="liquid-glass-chip flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-foreground/70 transition-colors hover:text-foreground active:scale-90"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {activeWelcomeAd.imageUrl && (
+              <div className="mt-3 overflow-hidden rounded-[18px] border border-border-subtle">
+                <img
+                  src={activeWelcomeAd.imageUrl}
+                  alt={activeWelcomeAd.title}
+                  className="max-h-[260px] w-full object-cover"
+                />
+              </div>
+            )}
+
+            <h2 className="mt-4 text-[18px] font-bold tracking-tight text-foreground">
+              {activeWelcomeAd.title}
+            </h2>
+            {activeWelcomeAd.body && (
+              <p className="mt-1.5 text-[14px] leading-relaxed text-foreground/70">
+                {activeWelcomeAd.body}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2">
+              {activeWelcomeAd.ctaUrl && (
+                <a
+                  href={activeWelcomeAd.ctaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-center rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background transition-transform active:scale-[0.98]"
+                >
+                  {activeWelcomeAd.ctaLabel || "Open"}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => handleDismissAd(activeWelcomeAd.id)}
+                className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[14px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-[0.98]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Small Liquid Glass modal for editing a sent chat bubble */}
