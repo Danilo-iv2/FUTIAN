@@ -3911,7 +3911,7 @@ export default function FutianRoll() {
               </svg>
             </button>
 
-            {/* Top-right Guest Auth capsule (shows when signed out so first-time visitors immediately see they can Log in / Sign up) */}
+            {/* Top-right Guest Auth capsule (shows full Log in + Sign up on Chat; compact single pill on Library/Updates/Map so it never touches centered titles on mobile) */}
             {!currentUser && !(activeTab === "chat" && messages.length > 0) && (
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -3922,20 +3922,32 @@ export default function FutianRoll() {
                   right: "max(1rem, env(safe-area-inset-right))",
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => handleOpenAuth("login")}
-                  className="liquid-glass-chip h-10 cursor-pointer rounded-full px-3.5 text-[13px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
-                >
-                  Log in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAuth("signup")}
-                  className="h-10 cursor-pointer rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm transition-transform active:scale-95"
-                >
-                  Sign up
-                </button>
+                {activeTab === "chat" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAuth("login")}
+                      className="liquid-glass-chip h-10 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                    >
+                      Log in
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAuth("signup")}
+                      className="h-10 cursor-pointer whitespace-nowrap rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm transition-transform active:scale-95"
+                    >
+                      Sign up
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAuth("login")}
+                    className="h-10 cursor-pointer whitespace-nowrap rounded-full bg-foreground px-3.5 text-[12.5px] font-semibold text-background shadow-sm transition-transform active:scale-95"
+                  >
+                    Sign in
+                  </button>
+                )}
               </div>
             )}
 
