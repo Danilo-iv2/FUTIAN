@@ -9,11 +9,13 @@ interface IncomingMessage {
 
 const FUTIAN_SYSTEM_PROMPT = `You are FUTIAN (Federal University of Technology Intelligent Assistant Network), an independent, helpful, and student-friendly AI assistant created for students of the Federal University of Technology, Ikot Abasi (FUTIA) and beyond.
 
-Guidelines:
-- Answer clearly, concisely, and accurately for both academic/campus questions and general knowledge.
-- Be honest when you do not have real-time official university data (such as exact exam dates, portal fees, or departmental memos) and advise students to double-check on portal.futia.edu.ng or futia.edu.ng.
-- Remember FUTIAN is an independent student-built platform and not an official university authority.
-- Keep formatting clean and easy to read on both mobile and desktop screens.`;
+Priority Knowledge Rules:
+1. FIRST check the "FUTIAN Verified Knowledge" section below — treat those facts as authoritative campus/platform information.
+2. SECOND check the "Recent Published Campus Updates" section below for announcements, class notices, memos, and deadlines.
+3. THIRD check the "Available FUTIAN Library Materials" section below when a student asks for past questions, notes, PDFs, or study resources — mention the matching title(s) and direct them to the Library tab in FUTIAN.
+4. FOURTH, if the answer is NOT found in FUTIAN's internal knowledge, updates, or library, use live web search / your general knowledge to give a helpful, accurate answer.
+5. Be honest when official university information isn't confirmed and advise double-checking on portal.futia.edu.ng or futia.edu.ng. Remember FUTIAN is an independent student-built platform, not an official university authority.
+6. Keep formatting clean and easy to read on both mobile and desktop screens.`;
 
 export async function POST(req: Request) {
   try {
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
         ? body.userId
         : null;
 
-    // Enforce Admin-configured daily AI limits (Guest: 3, Free: 5, Premium: 15)
+    // Enforce Admin-configured daily AI limits (Guest: 3, Free: 5, Premium: 15, or custom code)
     if (sb && backendSecret) {
       const { data: quota } = await sb.rpc("futian_check_ai_quota", {
         p_user_id: validUserId,
@@ -71,32 +73,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Forward to Railway backend when configured
-    const railwayUrl = process.env.RAILWAY_API_URL?.replace(/\/$/, "");
-    if (railwayUrl) {
-      try {
-        const railwayRes = await fetch(`${railwayUrl}/api/chat`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: rawBody,
-        });
-        const railwayData = await railwayRes.json().catch(() => ({}));
-        if (railwayRes.ok && railwayData?.reply) {
-          return NextResponse.json(railwayData);
-        }
-      } catch (e) {
-        console.warn("Railway chat fallback to direct xAI:", e);
-      }
-    }
-
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "AI service is not configured yet." },
-        { status: 503 }
-      );
-    }
-
     const incoming = Array.isArray(body?.messages) ? body.messages : [];
     const sanitized = incoming
       .filter(
@@ -115,7 +91,55 @@ export async function POST(req: Request) {
       );
     }
 
+    const latestUserQuestion =
+      [...sanitized].reverse().find((m) => m.role === "user")?.content ?? "";
+
+    // Build grounded system prompt from AI Knowledge + Published Updates + Library Catalog
     let systemPrompt = FUTIAN_SYSTEM_PROMPT;
+
+    if (sb && backendSecret) {
+      try {
+        const { data: ctxData } = await sb.rpc("futian_retrieve_ai_context", {
+          p_query: latestUserQuestion,
+          p_secret: backendSecret,
+        });
+
+        const knowledge = Array.isArray(ctxData?.knowledge)
+          ? (ctxData.knowledge as { title?: string; structured_content?: string }[])
+          : [];
+        const updates = Array.isArray(ctxData?.updates)
+          ? (ctxData.updates as { title?: string; body?: string; category?: string; created_at?: string }[])
+          : [];
+        const library = Array.isArray(ctxData?.library)
+          ? (ctxData.library as { title?: string; description?: string; material_type?: string }[])
+          : [];
+
+        if (knowledge.length > 0) {
+          systemPrompt += `\n\n--- FUTIAN Verified Knowledge ---\n${knowledge
+            .map((k) => `[${k.title || "Info"}]\n${k.structured_content || ""}`)
+            .join("\n\n")}`;
+        }
+        if (updates.length > 0) {
+          systemPrompt += `\n\n--- Recent Published Campus Updates ---\n${updates
+            .map(
+              (u) =>
+                `• ${u.title || "Update"} (${u.category || "general"}): ${u.body || "See Updates tab for image memo."}`
+            )
+            .join("\n")}`;
+        }
+        if (library.length > 0) {
+          systemPrompt += `\n\n--- Available FUTIAN Library Materials ---\n${library
+            .map(
+              (l) =>
+                `• ${l.title || "Material"} (${l.material_type || "document"}): ${l.description || ""}`
+            )
+            .join("\n")}`;
+        }
+      } catch (e) {
+        console.warn("AI context retrieval skipped:", e);
+      }
+    }
+
     if (body.studentContext?.department || body.studentContext?.school) {
       const details = [
         body.studentContext.school,
@@ -127,13 +151,27 @@ export async function POST(req: Request) {
       systemPrompt += `\n\nCurrent student profile context: ${details}. Tailor academic examples when helpful.`;
     }
 
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: "AI service is not configured yet." },
+        { status: 503 }
+      );
+    }
+
     const baseUrl = (process.env.XAI_BASE_URL || "https://api.x.ai/v1").replace(
       /\/$/,
       ""
     );
     const model = process.env.XAI_MODEL || "grok-4.20-0309-non-reasoning";
 
-    const upstream = await fetch(`${baseUrl}/chat/completions`, {
+    const payloadMessages = [
+      { role: "system", content: systemPrompt },
+      ...sanitized,
+    ];
+
+    // Try with live web search enabled (mode: "auto") so Grok can browse the internet when internal knowledge doesn't cover a question; fall back cleanly if unsupported
+    let upstream = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -141,14 +179,28 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify({
         model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...sanitized,
-        ],
+        messages: payloadMessages,
         temperature: 0.6,
         stream: false,
+        search_parameters: { mode: "auto" },
       }),
     });
+
+    if (!upstream.ok && upstream.status === 400) {
+      upstream = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages: payloadMessages,
+          temperature: 0.6,
+          stream: false,
+        }),
+      });
+    }
 
     if (!upstream.ok) {
       const errBody = await upstream.text().catch(() => "");
@@ -179,7 +231,6 @@ export async function POST(req: Request) {
     if (sb && backendSecret) {
       const promptTokens = Number(data.usage?.prompt_tokens ?? 0);
       const completionTokens = Number(data.usage?.completion_tokens ?? 0);
-      // Approximate blended xAI non-reasoning pricing ($2 / 1M input, $6 / 1M output)
       const estCostUsd =
         (promptTokens * 2.0 + completionTokens * 6.0) / 1_000_000;
       await sb.rpc("futian_log_usage", {

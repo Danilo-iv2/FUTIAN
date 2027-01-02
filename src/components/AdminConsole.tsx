@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LiquidGlassMultiSelect from "@/components/LiquidGlassMultiSelect";
+import AdminKnowledgePanel, {
+  type KnowledgeRow,
+} from "@/components/AdminKnowledgePanel";
 import PasswordInput from "@/components/PasswordInput";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
@@ -37,6 +40,7 @@ type AdminTab =
   | "ads"
   | "library"
   | "updates"
+  | "knowledge"
   | "codes"
   | "premium"
   | "settings";
@@ -138,6 +142,7 @@ const NAV_TABS: { id: AdminTab; label: string }[] = [
   { id: "ads", label: "Ads" },
   { id: "library", label: "Library" },
   { id: "updates", label: "Updates" },
+  { id: "knowledge", label: "AI Knowledge" },
   { id: "codes", label: "Redemption Codes" },
   { id: "premium", label: "Premium & Limits" },
   { id: "settings", label: "Admin Settings" },
@@ -169,6 +174,7 @@ export default function AdminConsole() {
   const [updates, setUpdates] = useState<AdminUpdateRow[]>([]);
   const [usageLogs, setUsageLogs] = useState<UsageRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeRow[]>([]);
   const [redemptionCodes, setRedemptionCodes] = useState<RedemptionCodeRow[]>([]);
   const [codeLabel, setCodeLabel] = useState("");
   const [codeDurationDays, setCodeDurationDays] = useState(30);
@@ -285,6 +291,7 @@ export default function AdminConsole() {
         payRes,
         setRes,
         codesRes,
+        knowledgeRes,
       ] = await Promise.all([
         sb.from("profiles").select("*").order("created_at", { ascending: false }),
         sb.from("ads").select("*").order("created_at", { ascending: false }),
@@ -294,6 +301,7 @@ export default function AdminConsole() {
         sb.from("payments").select("*").order("created_at", { ascending: false }).limit(500),
         sb.from("platform_settings").select("value").eq("key", "pricing_and_limits").maybeSingle(),
         sb.from("redemption_codes").select("*").order("created_at", { ascending: false }),
+        sb.from("ai_knowledge").select("*").order("updated_at", { ascending: false }),
       ]);
 
       if (!usersRes.error && Array.isArray(usersRes.data)) {
@@ -324,6 +332,9 @@ export default function AdminConsole() {
       }
       if (!codesRes.error && Array.isArray(codesRes.data)) {
         setRedemptionCodes(codesRes.data as RedemptionCodeRow[]);
+      }
+      if (!knowledgeRes.error && Array.isArray(knowledgeRes.data)) {
+        setKnowledgeItems(knowledgeRes.data as KnowledgeRow[]);
       }
     } finally {
       setLoadingData(false);
@@ -2032,6 +2043,16 @@ export default function AdminConsole() {
           </div>
         )}
 
+        {/* 6A. AI KNOWLEDGE */}
+        {activeTab === "knowledge" && (
+          <AdminKnowledgePanel
+            adminUserId={adminUser.id}
+            items={knowledgeItems}
+            onItemsChange={setKnowledgeItems}
+            onToast={showToast}
+          />
+        )}
+
         {/* 6B. REDEMPTION CODES */}
         {activeTab === "codes" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -2392,10 +2413,6 @@ export default function AdminConsole() {
                 {
                   key: "libraryDownloadPremiumOnly" as const,
                   label: "Library downloads require Premium (free users can browse only)",
-                },
-                {
-                  key: "cloudChatPremiumOnly" as const,
-                  label: "Cloud Chat History sync requires Premium (free chats stay local)",
                 },
                 {
                   key: "hideAdsForPremium" as const,
