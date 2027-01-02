@@ -66,12 +66,14 @@ interface AdminAdRow {
   id: string;
   sponsor_name: string;
   advertiser_email: string;
+  contact_phone?: string | null;
   title: string;
   body: string | null;
   image_url: string | null;
   cta_label: string | null;
   cta_url: string | null;
-  placement: "sidebar" | "welcome-modal";
+  placement: "sidebar" | "welcome-modal" | "both";
+  duration_days?: number;
   status: string;
   amount_kobo: number;
   paystack_reference: string | null;
@@ -292,7 +294,7 @@ export default function AdminConsole() {
   const [newAdBody, setNewAdBody] = useState("");
   const [newAdCtaLabel, setNewAdCtaLabel] = useState("");
   const [newAdCtaUrl, setNewAdCtaUrl] = useState("");
-  const [newAdPlacement, setNewAdPlacement] = useState<"sidebar" | "welcome-modal">("sidebar");
+  const [newAdPlacement, setNewAdPlacement] = useState<"sidebar" | "welcome-modal" | "both">("sidebar");
   const [newAdDurationDays, setNewAdDurationDays] = useState(30);
   const [newAdImageFile, setNewAdImageFile] = useState<File | null>(null);
   const [newAdImagePreviewUrl, setNewAdImagePreviewUrl] = useState<string | null>(null);
@@ -838,8 +840,16 @@ export default function AdminConsole() {
       reviewed_by: adminUser.id,
       rejection_reason: status === "rejected" ? adRejectReason.trim() || null : null,
     };
-    if (status === "approved" && !ad.starts_at) {
-      patch.starts_at = new Date().toISOString();
+    if (status === "approved") {
+      const now = Date.now();
+      const days = Math.max(1, Number(ad.duration_days ?? 7));
+      if (!ad.starts_at) {
+        patch.starts_at = new Date(now).toISOString();
+      }
+      if (!ad.ends_at || ad.status === "pending_review") {
+        patch.starts_at = new Date(now).toISOString();
+        patch.ends_at = new Date(now + days * 86_400_000).toISOString();
+      }
     }
     const { data, error } = await sb
       .from("ads")
@@ -3585,7 +3595,7 @@ export default function AdminConsole() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-medium text-foreground/65">
-                  Sidebar Ad Rate (₦)
+                  Sidebar Card Ad Rate (₦ / day)
                 </label>
                 <input
                   type="number"
@@ -3602,7 +3612,7 @@ export default function AdminConsole() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-medium text-foreground/65">
-                  Post-Welcome Modal Ad Rate (₦)
+                  Post-Welcome Modal Ad Rate (₦ / day)
                 </label>
                 <input
                   type="number"
@@ -3612,6 +3622,24 @@ export default function AdminConsole() {
                     setPlatformSettings((p) => ({
                       ...p,
                       welcomeModalAdRateNgn: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">
+                  Both Slots Bundle Discount (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={platformSettings.bothSlotsDiscountPct ?? 10}
+                  onChange={(e) =>
+                    setPlatformSettings((p) => ({
+                      ...p,
+                      bothSlotsDiscountPct: Math.min(50, Math.max(0, Number(e.target.value) || 0)),
                     }))
                   }
                   className={inputClass}
@@ -4437,18 +4465,19 @@ export default function AdminConsole() {
                     <label className="text-[12px] font-medium text-foreground/65">
                       Ad Placement
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5 rounded-[16px] border border-border-subtle bg-foreground/[0.04] p-1">
+                    <div className="grid grid-cols-3 gap-1.5 rounded-[16px] border border-border-subtle bg-foreground/[0.04] p-1">
                       {(
                         [
                           { id: "sidebar", label: "Sidebar Card" },
-                          { id: "welcome-modal", label: "Post-Welcome Modal" },
+                          { id: "welcome-modal", label: "Welcome Modal" },
+                          { id: "both", label: "Both Slots" },
                         ] as const
                       ).map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => setNewAdPlacement(opt.id)}
-                          className={`cursor-pointer rounded-[12px] py-2 text-[12.5px] font-semibold transition-all active:scale-[0.98] ${
+                          className={`cursor-pointer rounded-[12px] py-2 text-[12px] font-semibold transition-all active:scale-[0.98] ${
                             newAdPlacement === opt.id
                               ? "bg-foreground text-background shadow-sm"
                               : "text-foreground/70 hover:text-foreground"
@@ -4461,7 +4490,9 @@ export default function AdminConsole() {
                     <p className="text-[11.5px] text-foreground/50">
                       {newAdPlacement === "sidebar"
                         ? "Displays as a dismissible card inside the left navigation menu."
-                        : "Pops up as a centered modal right after the FUTIAN welcome screen finishes."}
+                        : newAdPlacement === "welcome-modal"
+                          ? "Pops up as a centered modal right after the FUTIAN welcome screen finishes."
+                          : "Displays in BOTH the Sidebar Menu Card and the Post-Welcome Modal."}
                     </p>
                   </div>
 

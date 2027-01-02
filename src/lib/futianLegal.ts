@@ -52,7 +52,12 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
           "To prevent duplicate or fraudulent accounts and keep free student limits fair for everyone, FUTIAN limits each student to one verified account tied to their unique registration number. During sign-up (or when requesting sensitive profile edits such as School or Department), you voluntarily upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF or image) for automated real-time AI verification. By uploading a document, you confirm that it genuinely belongs to you and consent to automated AI inspection strictly to verify document authenticity and match your registration number. Submitting forged, handwritten, altered, or another student's documents is strictly prohibited and may result in permanent account suspension. FUTIAN performs this check independently as a software platform and does not verify records with or represent the FUTIA administration.",
       },
       {
-        heading: "7. Acceptable Use & Account Security",
+        heading: "7. FUTIAN Ad Center & Sponsored Content",
+        body:
+          "Businesses, student brands, and event organizers may purchase sponsored placements (Sidebar Card, Post-Welcome Modal, or Both Slots) through the FUTIAN Ad Center. All paid campaigns are reviewed by the Admin before going live, and the paid duration countdown begins upon approval. Fraudulent, adult, illegal, spam, or misleading ads — or ads impersonating FUTIA officials — are prohibited and may be rejected or paused. If a paid ad is rejected during review, the advertiser may edit and resubmit it for free re-review without paying again. Sponsored ads are hidden automatically for active Premium members.",
+      },
+      {
+        heading: "8. Acceptable Use & Account Security",
         body:
           "You are responsible for keeping your account password secure and for using FUTIAN respectfully. Abuse, spam, impersonation, automated scraping, or attempts to disrupt the platform may result in account suspension or removal.",
       },
@@ -79,9 +84,9 @@ export const FUTIAN_LEGAL_DOCS: Record<LegalDocType, LegalDocument> = {
           "When you upload a FUTIA Student ID card photo, portal profile screenshot, or digital school fee receipt (PDF/image) to verify your account or sensitive profile changes, the file is transmitted securely over HTTPS, inspected in memory by our automated AI verification service strictly to confirm document authenticity and match your registration number, and IMMEDIATELY discarded once the check finishes. FUTIAN does NOT store, archive, log, or share your ID card, portal screenshot, receipt image/PDF, passport photograph, or payment/bursary financial details.",
       },
       {
-        heading: "4. Advertising & Privacy",
+        heading: "4. Advertising, Ad Center & Privacy",
         body:
-          "Ads displayed on FUTIAN are general admin-approved placements. Advertisers do not receive your name, email, registration number, chat history, or private account details.",
+          "Ads displayed on FUTIAN are general admin-approved placements purchased through the FUTIAN Ad Center. Advertisers only see aggregate view (impression) and click counts for their own campaigns — they never receive your name, email, registration number, chat history, or private account details.",
       },
       {
         heading: "5. Storage, Control & Data Deletion",

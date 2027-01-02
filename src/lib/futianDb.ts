@@ -53,6 +53,7 @@ export interface PlatformPricingSettings {
   hideAdsForPremium: boolean;
   sidebarAdRateNgn: number;
   welcomeModalAdRateNgn: number;
+  bothSlotsDiscountPct?: number;
 }
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformPricingSettings = {
@@ -65,8 +66,9 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformPricingSettings = {
   maxDevices: 2,
   libraryDownloadPremiumOnly: false,
   hideAdsForPremium: true,
-  sidebarAdRateNgn: 15000,
-  welcomeModalAdRateNgn: 25000,
+  sidebarAdRateNgn: 3000,
+  welcomeModalAdRateNgn: 5000,
+  bothSlotsDiscountPct: 10,
 };
 
 export function isUserPremium(user: FutianUser | null): boolean {

@@ -94,7 +94,7 @@ interface ApprovedAd {
   ctaLabel?: string;
   ctaUrl?: string;
   sponsorName?: string;
-  placement: "sidebar" | "welcome-modal";
+  placement: "sidebar" | "welcome-modal" | "both";
 }
 
 interface ChatSession {
@@ -728,12 +728,16 @@ export default function FutianRoll() {
   );
   const activeSidebarAd = adsAllowedForUser
     ? approvedAds.find(
-        (ad) => ad.placement === "sidebar" && !dismissedAdIds.includes(ad.id)
+        (ad) =>
+          (ad.placement === "sidebar" || ad.placement === "both") &&
+          !dismissedAdIds.includes(ad.id)
       ) ?? null
     : null;
   const activeWelcomeAd = adsAllowedForUser
     ? approvedAds.find(
-        (ad) => ad.placement === "welcome-modal" && !dismissedAdIds.includes(ad.id)
+        (ad) =>
+          (ad.placement === "welcome-modal" || ad.placement === "both") &&
+          !dismissedAdIds.includes(ad.id)
       ) ?? null
     : null;
   const matchingUrgentUpdates = nowMs
@@ -871,7 +875,11 @@ export default function FutianRoll() {
               ctaUrl: row.cta_url ?? undefined,
               sponsorName: row.sponsor_name ?? undefined,
               placement:
-                row.placement === "welcome-modal" ? "welcome-modal" : "sidebar",
+                row.placement === "both"
+                  ? "both"
+                  : row.placement === "welcome-modal"
+                    ? "welcome-modal"
+                    : "sidebar",
             }))
           );
         }
