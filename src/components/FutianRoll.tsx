@@ -176,6 +176,7 @@ type SettingsSection =
   | "notification"
   | "account"
   | "subscription"
+  | "install"
   | "about";
 
 const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
@@ -186,6 +187,7 @@ const SETTINGS_NAV_ITEMS: { id: SettingsSection; label: string }[] = [
   { id: "security", label: "Security" },
   { id: "account", label: "Account" },
   { id: "subscription", label: "Subscription" },
+  { id: "install", label: "Install App" },
   { id: "help", label: "Help and support" },
   { id: "about", label: "About FUTIAN" },
 ];
@@ -707,6 +709,10 @@ export default function FutianRoll() {
     "default" | "granted" | "denied" | "unsupported"
   >("default");
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
+  >(null);
+  const [isAppInstalled, setIsAppInstalled] = useState(false);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const userIsPremium = isUserPremium(currentUser);
@@ -2489,6 +2495,25 @@ export default function FutianRoll() {
       window.history.replaceState(null, "", window.location.pathname);
     }
 
+    // Detect installed standalone PWA mode & capture native Chrome/Android install prompt
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+    setIsAppInstalled(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(
+        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+      );
+    };
+    const onAppInstalled = () => {
+      setIsAppInstalled(true);
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onAppInstalled);
+
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js")
@@ -2508,8 +2533,14 @@ export default function FutianRoll() {
       navigator.serviceWorker.addEventListener("message", onSwMessage);
       return () => {
         navigator.serviceWorker.removeEventListener("message", onSwMessage);
+        window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+        window.removeEventListener("appinstalled", onAppInstalled);
       };
     }
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
   }, []);
 
   const triggerNativeNotification = useCallback(
@@ -5390,6 +5421,14 @@ export default function FutianRoll() {
                   <path d="M12 18v3" />
                 </svg>
               );
+            case "install":
+              return (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="6" y="2" width="12" height="20" rx="2.5" />
+                  <path d="M12 10v5" />
+                  <path d="m9.5 12.5 2.5 2.5 2.5-2.5" />
+                </svg>
+              );
             case "about":
               return (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -5608,6 +5647,70 @@ export default function FutianRoll() {
                     />
                   </div>
                 </div>
+              </div>
+            );
+          }
+
+          if (settingsSection === "install") {
+            return (
+              <div className="flex flex-col">
+                <h3 className="text-[20px] font-semibold tracking-tight text-foreground">
+                  Install FUTIAN App
+                </h3>
+                <p className="mt-1 text-[13.5px] text-foreground/60">
+                  Add FUTIAN to your Home Screen for a full-screen app experience and faster access on iOS, Android, or desktop.
+                </p>
+
+                {isAppInstalled ? (
+                  <div className="mt-5 rounded-[18px] border border-emerald-500/30 bg-emerald-500/10 p-4 text-[13.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                    FUTIAN is already installed on this device.
+                  </div>
+                ) : (
+                  <>
+                    {deferredInstallPrompt && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await deferredInstallPrompt.prompt();
+                            const choice = await deferredInstallPrompt.userChoice;
+                            if (choice.outcome === "accepted") {
+                              setIsAppInstalled(true);
+                            }
+                            setDeferredInstallPrompt(null);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="mt-5 w-full cursor-pointer rounded-full bg-foreground py-3 text-[14px] font-semibold text-background transition-transform active:scale-[0.98]"
+                      >
+                        Install FUTIAN Now
+                      </button>
+                    )}
+
+                    <div className="mt-5 flex flex-col gap-3">
+                      <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                        <p className="text-[13.5px] font-semibold text-foreground">
+                          iPhone &amp; iPad (Safari)
+                        </p>
+                        <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[12.5px] leading-relaxed text-foreground/70">
+                          <li>Tap the <strong>Share</strong> icon (square with arrow) at the bottom of Safari.</li>
+                          <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+                        </ol>
+                      </div>
+
+                      <div className="rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-4">
+                        <p className="text-[13.5px] font-semibold text-foreground">
+                          Android (Chrome)
+                        </p>
+                        <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[12.5px] leading-relaxed text-foreground/70">
+                          <li>Tap the <strong>⋮</strong> menu in the top-right corner of Chrome.</li>
+                          <li>Tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>) and confirm.</li>
+                        </ol>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             );
           }

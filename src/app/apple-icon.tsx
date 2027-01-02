@@ -15,13 +15,13 @@ export default function AppleIcon() {
           justifyContent: "center",
           background: "linear-gradient(145deg, #16161a 0%, #09090b 100%)",
           color: "#ffffff",
-          fontSize: "60px",
+          fontSize: "102px",
           fontWeight: 900,
-          letterSpacing: "0.06em",
+          letterSpacing: "-0.02em",
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        FUT
+        F
       </div>
     ),
     { ...size }

@@ -16,13 +16,13 @@ export default function Icon() {
           background: "linear-gradient(145deg, #16161a 0%, #09090b 100%)",
           borderRadius: "42px",
           color: "#ffffff",
-          fontSize: "64px",
+          fontSize: "110px",
           fontWeight: 900,
-          letterSpacing: "0.06em",
+          letterSpacing: "-0.02em",
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        FUT
+        F
       </div>
     ),
     { ...size }
