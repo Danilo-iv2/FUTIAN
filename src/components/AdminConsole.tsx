@@ -278,6 +278,7 @@ export default function AdminConsole() {
   const [newAdCtaLabel, setNewAdCtaLabel] = useState("");
   const [newAdCtaUrl, setNewAdCtaUrl] = useState("");
   const [newAdPlacement, setNewAdPlacement] = useState<"sidebar" | "welcome-modal">("sidebar");
+  const [newAdDurationDays, setNewAdDurationDays] = useState(30);
   const [newAdImageFile, setNewAdImageFile] = useState<File | null>(null);
   const [creatingAd, setCreatingAd] = useState(false);
 
@@ -1207,7 +1208,8 @@ export default function AdminConsole() {
         imageUrl = uploaded.publicUrl;
       }
       const nowIso = new Date().toISOString();
-      const endsIso = new Date(Date.now() + 30 * 86400_000).toISOString();
+      const days = Math.max(1, Number(newAdDurationDays) || 30);
+      const endsIso = new Date(Date.now() + days * 86400_000).toISOString();
       const { data, error } = await sb
         .from("ads")
         .insert({
@@ -3837,7 +3839,8 @@ export default function AdminConsole() {
                 </button>
               </div>
 
-              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+              <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-3.5 pb-1">
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-foreground/65">Title</label>
                   <input
@@ -3941,6 +3944,7 @@ export default function AdminConsole() {
                     </div>
                   </div>
                 )}
+                </div>
               </div>
 
               <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
@@ -3989,7 +3993,8 @@ export default function AdminConsole() {
                 </button>
               </div>
 
-              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+              <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-3.5 pb-1">
                 {editingUpd.image_url && (
                   <img
                     src={editingUpd.image_url}
@@ -4076,6 +4081,7 @@ export default function AdminConsole() {
                     />
                   </div>
                 )}
+                </div>
               </div>
 
               <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
@@ -4105,13 +4111,13 @@ export default function AdminConsole() {
             <form
               onSubmit={handleCreateDirectAd}
               onClick={(e) => e.stopPropagation()}
-              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+              className="liquid-glass-strong edit-modal-enter flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
             >
               <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
                 <div>
                   <h3 className="text-[17px] font-bold">Create Direct Ad</h3>
                   <p className="text-[12px] text-foreground/55">
-                    Publish a house promo or offline-paid sponsor ad directly to live (30 days).
+                    Publish a house promo or offline-paid sponsor ad directly to live.
                   </p>
                 </div>
                 <button
@@ -4123,77 +4129,178 @@ export default function AdminConsole() {
                 </button>
               </div>
 
-              <div className="composer-scroll mt-3.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                <input
-                  type="text"
-                  required
-                  value={newAdSponsor}
-                  onChange={(e) => setNewAdSponsor(e.target.value)}
-                  placeholder="Sponsor / Brand name"
-                  className={inputClass}
-                />
-                <input
-                  type="email"
-                  value={newAdEmail}
-                  onChange={(e) => setNewAdEmail(e.target.value)}
-                  placeholder="Sponsor email (optional)"
-                  className={inputClass}
-                />
-                <input
-                  type="text"
-                  required
-                  value={newAdTitle}
-                  onChange={(e) => setNewAdTitle(e.target.value)}
-                  placeholder="Ad headline / title"
-                  className={inputClass}
-                />
-                <textarea
-                  rows={3}
-                  value={newAdBody}
-                  onChange={(e) => setNewAdBody(e.target.value)}
-                  placeholder="Short ad copy (optional)"
-                  className={inputClass}
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    value={newAdCtaLabel}
-                    onChange={(e) => setNewAdCtaLabel(e.target.value)}
-                    placeholder="Button text (e.g. Learn More)"
-                    className={inputClass}
-                  />
-                  <input
-                    type="url"
-                    value={newAdCtaUrl}
-                    onChange={(e) => setNewAdCtaUrl(e.target.value)}
-                    placeholder="https://…"
-                    className={inputClass}
-                  />
+              <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-3.5 pb-1">
+                  {/* Placement Segmented Switcher */}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[12px] font-medium text-foreground/65">
+                      Ad Placement
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-[16px] border border-border-subtle bg-foreground/[0.04] p-1">
+                      {(
+                        [
+                          { id: "sidebar", label: "Sidebar Card" },
+                          { id: "welcome-modal", label: "Post-Welcome Modal" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setNewAdPlacement(opt.id)}
+                          className={`cursor-pointer rounded-[12px] py-2 text-[12.5px] font-semibold transition-all active:scale-[0.98] ${
+                            newAdPlacement === opt.id
+                              ? "bg-foreground text-background shadow-sm"
+                              : "text-foreground/70 hover:text-foreground"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11.5px] text-foreground/50">
+                      {newAdPlacement === "sidebar"
+                        ? "Displays as a dismissible card inside the left navigation menu."
+                        : "Pops up as a centered modal right after the FUTIAN welcome screen finishes."}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[12px] font-medium text-foreground/65">
+                        Sponsor / Brand Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newAdSponsor}
+                        onChange={(e) => setNewAdSponsor(e.target.value)}
+                        placeholder="e.g. FUTIAN Premium"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[12px] font-medium text-foreground/65">
+                        Duration (Days)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={newAdDurationDays}
+                        onChange={(e) =>
+                          setNewAdDurationDays(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">
+                      Sponsor Email (optional)
+                    </label>
+                    <input
+                      type="email"
+                      value={newAdEmail}
+                      onChange={(e) => setNewAdEmail(e.target.value)}
+                      placeholder="sponsor@example.com"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">
+                      Ad Headline / Title
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newAdTitle}
+                      onChange={(e) => setNewAdTitle(e.target.value)}
+                      placeholder="Clear, catchy headline"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">
+                      Ad Copy / Description (optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={newAdBody}
+                      onChange={(e) => setNewAdBody(e.target.value)}
+                      placeholder="Short details about the offer or announcement…"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[12px] font-medium text-foreground/65">
+                        Button Label (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={newAdCtaLabel}
+                        onChange={(e) => setNewAdCtaLabel(e.target.value)}
+                        placeholder="e.g. Learn More"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[12px] font-medium text-foreground/65">
+                        Destination Link (optional)
+                      </label>
+                      <input
+                        type="url"
+                        value={newAdCtaUrl}
+                        onChange={(e) => setNewAdCtaUrl(e.target.value)}
+                        placeholder="https://…"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[12px] font-medium text-foreground/65">
+                      Banner Image (optional)
+                    </label>
+                    <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[16px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-4 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
+                      <span className="text-[13px] font-semibold">
+                        {newAdImageFile
+                          ? "Change banner image"
+                          : "Tap to attach ad banner image"}
+                      </span>
+                      <span className="text-[11px] text-foreground/55">
+                        PNG, JPG, WebP — auto-compressed ≤ 1 MB on Cloudflare R2
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => setNewAdImageFile(e.target.files?.[0] ?? null)}
+                        className="sr-only"
+                      />
+                    </label>
+                    {newAdImageFile && (
+                      <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
+                        <span className="truncate font-medium text-foreground">
+                          {newAdImageFile.name}{" "}
+                          <span className="text-foreground/55">
+                            ({Math.max(1, Math.round(newAdImageFile.size / 1024))} KB)
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNewAdImageFile(null)}
+                          className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <LiquidGlassSelect
-                  label="Ad Placement"
-                  placeholder="Select placement"
-                  value={newAdPlacement}
-                  onChange={(v) => setNewAdPlacement(v as "sidebar" | "welcome-modal")}
-                  options={[
-                    { value: "sidebar", label: "Sidebar Card" },
-                    { value: "welcome-modal", label: "Post-Welcome Modal" },
-                  ]}
-                />
-                <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[16px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-4 text-center">
-                  <span className="text-[13px] font-semibold">
-                    {newAdImageFile ? newAdImageFile.name : "Tap to attach ad banner image (optional)"}
-                  </span>
-                  <span className="text-[11px] text-foreground/55">
-                    Auto-compressed ≤ 1 MB on Cloudflare R2
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setNewAdImageFile(e.target.files?.[0] ?? null)}
-                    className="sr-only"
-                  />
-                </label>
               </div>
 
               <div className="mt-4 flex items-center gap-2 border-t border-border-subtle pt-3">
@@ -4202,7 +4309,11 @@ export default function AdminConsole() {
                   disabled={creatingAd}
                   className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
                 >
-                  {creatingAd ? "Publishing…" : "Publish Live Ad"}
+                  {creatingAd
+                    ? "Publishing…"
+                    : `Publish ${
+                        newAdPlacement === "sidebar" ? "Sidebar" : "Modal"
+                      } Ad (${newAdDurationDays}d)`}
                 </button>
               </div>
             </form>

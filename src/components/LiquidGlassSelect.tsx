@@ -118,7 +118,7 @@ export default function LiquidGlassSelect({
             onClick={() => setOpen(false)}
             className={`${
               closing ? "modal-backdrop-exit" : "modal-backdrop-enter"
-            } fixed inset-x-0 z-[70] flex items-center justify-center bg-black/32 px-4 py-4 backdrop-blur-[6px]`}
+            } fixed inset-x-0 z-[200] flex items-center justify-center bg-black/32 px-4 py-4 backdrop-blur-[6px]`}
             style={{
               top: "var(--vvt, 0px)",
               height: "var(--vvh, 100dvh)",

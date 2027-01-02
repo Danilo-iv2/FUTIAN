@@ -97,7 +97,7 @@ export default function LiquidGlassMultiSelect({
             aria-modal="true"
             aria-label={label}
             onClick={() => setOpen(false)}
-            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
           >
             <div
               onClick={(e) => e.stopPropagation()}
