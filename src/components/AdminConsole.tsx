@@ -1161,12 +1161,17 @@ export default function AdminConsole() {
         </nav>
       </header>
 
-      {/* Toast */}
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-[140] liquid-glass-strong rounded-full px-4 py-2.5 text-[13px] font-medium text-foreground shadow-lg">
-          {toast}
-        </div>
-      )}
+      {/* Toast (fixed wrapper so liquid-glass-strong's position:relative never overrides fixed) */}
+      {toast &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[140] flex justify-center px-4">
+            <div className="liquid-glass-strong pointer-events-auto max-w-[90vw] rounded-full px-5 py-2.5 text-center text-[13px] font-medium text-foreground shadow-lg">
+              {toast}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Main Content */}
       <div className="mx-auto max-w-[1160px] px-4 py-6 sm:px-6">
