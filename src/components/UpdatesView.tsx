@@ -32,6 +32,8 @@ export interface UpdateItem {
   postedBy: string;
   posterRole: "Admin" | "Contributor";
   createdAt: number;
+  isUrgent?: boolean;
+  popupExpiresAt?: string | null;
 }
 
 type UpdateSort = "newest" | "oldest" | "unread";

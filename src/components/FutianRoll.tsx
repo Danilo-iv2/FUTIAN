@@ -695,6 +695,11 @@ export default function FutianRoll() {
   const [quotaPillVisible, setQuotaPillVisible] = useState(false);
   const quotaTimerRef = useRef<number | null>(null);
   const trackedAdImpressionsRef = useRef<Set<string>>(new Set());
+  const [nowMs, setNowMs] = useState<number>(0);
+  const [suppressedUrgentIds, setSuppressedUrgentIds] = useState<string[]>([]);
+  const [urgentHandled, setUrgentHandled] = useState(false);
+  const [dontShowUrgentAgain, setDontShowUrgentAgain] = useState(false);
+  const [pendingRedirectToUpdates, setPendingRedirectToUpdates] = useState(false);
   const [readUpdateIds, setReadUpdateIds] = useState<string[]>([]);
   const hasUnreadUpdates = updateItems.some((u) => !readUpdateIds.includes(u.id));
   const userIsPremium = isUserPremium(currentUser);
@@ -718,6 +723,40 @@ export default function FutianRoll() {
         (ad) => ad.placement === "welcome-modal" && !dismissedAdIds.includes(ad.id)
       ) ?? null
     : null;
+  const matchingUrgentUpdates = nowMs
+    ? updateItems.filter((u) => {
+        if (!u.isUrgent || !u.popupExpiresAt) return false;
+        if (new Date(u.popupExpiresAt).getTime() <= nowMs) return false;
+        if (suppressedUrgentIds.includes(u.id)) return false;
+        if (u.audience === "everyone") return true;
+        if (!currentUser) return false;
+        const schools =
+          u.schoolCodes && u.schoolCodes.length > 0
+            ? u.schoolCodes
+            : u.schoolCode
+              ? [u.schoolCode]
+              : [];
+        const depts =
+          u.departmentCodes && u.departmentCodes.length > 0
+            ? u.departmentCodes
+            : u.departmentCode
+              ? [u.departmentCode]
+              : [];
+        const lvls =
+          u.levels && u.levels.length > 0
+            ? u.levels
+            : typeof u.level === "number"
+              ? [u.level]
+              : [];
+        if (schools.length > 0 && !schools.includes(currentUser.schoolCode)) return false;
+        if (depts.length > 0 && !depts.includes(currentUser.departmentCode)) return false;
+        if (lvls.length > 0 && !lvls.includes(currentUser.level)) return false;
+        return true;
+      })
+    : [];
+  const activeUrgentUpdate = !urgentHandled ? matchingUrgentUpdates[0] ?? null : null;
+  const extraUrgentCount = Math.max(0, matchingUrgentUpdates.length - 1);
+
   const handleDismissAd = useCallback((id: string) => {
     setDismissedAdIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
@@ -801,6 +840,9 @@ export default function FutianRoll() {
                 ? "Contributor"
                 : "Admin") as UpdateItem["posterRole"],
               createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+              isUrgent: Boolean(row.is_urgent),
+              popupExpiresAt:
+                typeof row.popup_expires_at === "string" ? row.popup_expires_at : null,
             }))
           );
         }
@@ -2137,6 +2179,22 @@ export default function FutianRoll() {
       // ignore storage errors
     }
 
+    // Client-side timestamp & suppressed urgent updates (Next.js 16 prerender safe)
+    setNowMs(Date.now());
+    try {
+      const rawSuppressed = window.localStorage.getItem(
+        "futian-suppressed-urgent-updates"
+      );
+      if (rawSuppressed) {
+        const parsed = JSON.parse(rawSuppressed);
+        if (Array.isArray(parsed)) {
+          setSuppressedUrgentIds(parsed.filter((x): x is string => typeof x === "string"));
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     try {
       const saved = window.localStorage.getItem("futian-theme");
       if (saved === "light" || saved === "dark" || saved === "system") {
@@ -2410,6 +2468,7 @@ export default function FutianRoll() {
   useEffect(() => {
     if (
       welcomeFinished &&
+      !activeUrgentUpdate &&
       activeWelcomeAd &&
       !authOpen &&
       !trackedAdImpressionsRef.current.has(activeWelcomeAd.id)
@@ -2417,7 +2476,7 @@ export default function FutianRoll() {
       trackedAdImpressionsRef.current.add(activeWelcomeAd.id);
       void trackAdEventInSupabase(activeWelcomeAd.id, "impression");
     }
-  }, [welcomeFinished, activeWelcomeAd, authOpen]);
+  }, [welcomeFinished, activeUrgentUpdate, activeWelcomeAd, authOpen]);
 
   const handleStartPaystackCheckout = useCallback(async () => {
     if (paystackBusy) return;
@@ -6562,13 +6621,185 @@ export default function FutianRoll() {
         />
       )}
 
-      {/* Post-Welcome Approved Ad Modal (only pops up after welcome roll finishes when an approved ad exists) */}
-      {welcomeFinished && activeWelcomeAd && !authOpen && (
+      {/* Card 1: Urgent Campus Update Pop-Up Modal (always shows BEFORE Post-Welcome Ad, max 1 card) */}
+      {welcomeFinished && activeUrgentUpdate && !authOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeUrgentUpdate.title}
+          onClick={() => {
+            if (dontShowUrgentAgain) {
+              const next = Array.from(
+                new Set([...suppressedUrgentIds, activeUrgentUpdate.id])
+              );
+              setSuppressedUrgentIds(next);
+              try {
+                window.localStorage.setItem(
+                  "futian-suppressed-urgent-updates",
+                  JSON.stringify(next)
+                );
+              } catch {
+                // ignore
+              }
+            }
+            setDontShowUrgentAgain(false);
+            setUrgentHandled(true);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4 backdrop-blur-[5px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-strong edit-modal-enter relative flex max-h-[86dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-amber-600 dark:text-amber-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                Urgent Update · {activeUrgentUpdate.category}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (dontShowUrgentAgain) {
+                    const next = Array.from(
+                      new Set([...suppressedUrgentIds, activeUrgentUpdate.id])
+                    );
+                    setSuppressedUrgentIds(next);
+                    try {
+                      window.localStorage.setItem(
+                        "futian-suppressed-urgent-updates",
+                        JSON.stringify(next)
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setDontShowUrgentAgain(false);
+                  setUrgentHandled(true);
+                }}
+                aria-label="Close urgent update"
+                className="liquid-glass-chip flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-foreground/70 transition-colors hover:text-foreground active:scale-90"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="composer-scroll mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
+              {activeUrgentUpdate.imageUrl && (
+                <div className="mb-3 overflow-hidden rounded-[18px] border border-border-subtle">
+                  <img
+                    src={activeUrgentUpdate.imageUrl}
+                    alt={activeUrgentUpdate.title}
+                    className="max-h-[240px] w-full object-cover"
+                  />
+                </div>
+              )}
+
+              <h2 className="text-[18px] font-bold tracking-tight text-foreground">
+                {activeUrgentUpdate.title}
+              </h2>
+              {activeUrgentUpdate.body && (
+                <p className="mt-1.5 whitespace-pre-wrap text-[14px] leading-relaxed text-foreground/75">
+                  {activeUrgentUpdate.body}
+                </p>
+              )}
+
+              {extraUrgentCount > 0 && (
+                <div className="mt-3 rounded-[14px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px] font-medium text-amber-700 dark:text-amber-300">
+                  +{extraUrgentCount} more urgent{" "}
+                  {extraUrgentCount === 1 ? "update" : "updates"} available in the Updates tab.
+                </div>
+              )}
+            </div>
+
+            <label className="mt-3.5 flex cursor-pointer items-center gap-2 text-[12.5px] text-foreground/70">
+              <input
+                type="checkbox"
+                checked={dontShowUrgentAgain}
+                onChange={(e) => setDontShowUrgentAgain(e.target.checked)}
+                className="h-4 w-4 accent-foreground"
+              />
+              <span>Don&apos;t show this alert again</span>
+            </label>
+
+            <div className="mt-3.5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (dontShowUrgentAgain) {
+                    const next = Array.from(
+                      new Set([...suppressedUrgentIds, activeUrgentUpdate.id])
+                    );
+                    setSuppressedUrgentIds(next);
+                    try {
+                      window.localStorage.setItem(
+                        "futian-suppressed-urgent-updates",
+                        JSON.stringify(next)
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setDontShowUrgentAgain(false);
+                  setUrgentHandled(true);
+                  if (activeWelcomeAd) {
+                    // Non-Premium user with active ad: show Ad first, then auto-redirect to Updates
+                    setPendingRedirectToUpdates(true);
+                  } else {
+                    // Premium user or no active ad: redirect straight to Updates tab
+                    handleSelectTab("update");
+                  }
+                }}
+                className="flex w-full cursor-pointer items-center justify-center rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background transition-transform active:scale-[0.98]"
+              >
+                {extraUrgentCount > 0
+                  ? `View all (${matchingUrgentUpdates.length}) in Updates`
+                  : "View in Updates"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (dontShowUrgentAgain) {
+                    const next = Array.from(
+                      new Set([...suppressedUrgentIds, activeUrgentUpdate.id])
+                    );
+                    setSuppressedUrgentIds(next);
+                    try {
+                      window.localStorage.setItem(
+                        "futian-suppressed-urgent-updates",
+                        JSON.stringify(next)
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setDontShowUrgentAgain(false);
+                  setUrgentHandled(true);
+                }}
+                className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[14px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-[0.98]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Card 2: Post-Welcome Approved Ad Modal (only pops up after welcome roll + any urgent update, non-Premium only) */}
+      {welcomeFinished && !activeUrgentUpdate && activeWelcomeAd && !authOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={activeWelcomeAd.title}
-          onClick={() => handleDismissAd(activeWelcomeAd.id)}
+          onClick={() => {
+            handleDismissAd(activeWelcomeAd.id);
+            if (pendingRedirectToUpdates) {
+              setPendingRedirectToUpdates(false);
+              handleSelectTab("update");
+            }
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4 backdrop-blur-[5px]"
         >
           <div
@@ -6581,7 +6812,13 @@ export default function FutianRoll() {
               </span>
               <button
                 type="button"
-                onClick={() => handleDismissAd(activeWelcomeAd.id)}
+                onClick={() => {
+                  handleDismissAd(activeWelcomeAd.id);
+                  if (pendingRedirectToUpdates) {
+                    setPendingRedirectToUpdates(false);
+                    handleSelectTab("update");
+                  }
+                }}
                 aria-label="Close ad"
                 className="liquid-glass-chip flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-foreground/70 transition-colors hover:text-foreground active:scale-90"
               >
@@ -6617,7 +6854,14 @@ export default function FutianRoll() {
                   href={activeWelcomeAd.ctaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => void trackAdEventInSupabase(activeWelcomeAd.id, "click")}
+                  onClick={() => {
+                    void trackAdEventInSupabase(activeWelcomeAd.id, "click");
+                    handleDismissAd(activeWelcomeAd.id);
+                    if (pendingRedirectToUpdates) {
+                      setPendingRedirectToUpdates(false);
+                      handleSelectTab("update");
+                    }
+                  }}
                   className="flex w-full items-center justify-center rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background transition-transform active:scale-[0.98]"
                 >
                   {activeWelcomeAd.ctaLabel || "Open"}
@@ -6625,10 +6869,16 @@ export default function FutianRoll() {
               )}
               <button
                 type="button"
-                onClick={() => handleDismissAd(activeWelcomeAd.id)}
+                onClick={() => {
+                  handleDismissAd(activeWelcomeAd.id);
+                  if (pendingRedirectToUpdates) {
+                    setPendingRedirectToUpdates(false);
+                    handleSelectTab("update");
+                  }
+                }}
                 className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[14px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-[0.98]"
               >
-                Close
+                {pendingRedirectToUpdates ? "Close & Go to Updates" : "Close"}
               </button>
             </div>
           </div>

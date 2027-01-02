@@ -128,7 +128,22 @@ interface AdminUpdateRow {
   poster_name: string;
   poster_role: string;
   status: string;
+  is_urgent?: boolean;
+  popup_expires_at?: string | null;
   created_at: string;
+}
+
+type PopupDurationUnit = "minutes" | "hours" | "days" | "months";
+
+function computePopupExpiryIso(value: number, unit: PopupDurationUnit): string {
+  const n = Math.max(1, Number(value) || 1);
+  const msMap: Record<PopupDurationUnit, number> = {
+    minutes: 60_000,
+    hours: 3_600_000,
+    days: 86_400_000,
+    months: 30 * 86_400_000,
+  };
+  return new Date(Date.now() + n * msMap[unit]).toISOString();
 }
 
 interface UsageRow {
@@ -307,6 +322,9 @@ export default function AdminConsole() {
   const [editUpdSchools, setEditUpdSchools] = useState<string[]>([]);
   const [editUpdDepts, setEditUpdDepts] = useState<string[]>([]);
   const [editUpdLevels, setEditUpdLevels] = useState<string[]>([]);
+  const [editUpdIsUrgent, setEditUpdIsUrgent] = useState(false);
+  const [editUpdDurationValue, setEditUpdDurationValue] = useState(24);
+  const [editUpdDurationUnit, setEditUpdDurationUnit] = useState<PopupDurationUnit>("hours");
   const [savingUpdEdit, setSavingUpdEdit] = useState(false);
 
   // Library Upload form
@@ -333,6 +351,9 @@ export default function AdminConsole() {
   const [updDepts, setUpdDepts] = useState<string[]>([]);
   const [updLevels, setUpdLevels] = useState<string[]>([]);
   const [updImageFile, setUpdImageFile] = useState<File | null>(null);
+  const [updIsUrgent, setUpdIsUrgent] = useState(false);
+  const [updDurationValue, setUpdDurationValue] = useState(24);
+  const [updDurationUnit, setUpdDurationUnit] = useState<PopupDurationUnit>("hours");
   const [updPosting, setUpdPosting] = useState(false);
 
   // Settings saving
@@ -1072,6 +1093,10 @@ export default function AdminConsole() {
           poster_name: "FUTIAN Admin",
           poster_role: "Admin",
           status: "published",
+          is_urgent: updIsUrgent,
+          popup_expires_at: updIsUrgent
+            ? computePopupExpiryIso(updDurationValue, updDurationUnit)
+            : null,
         })
         .select("*")
         .single();
@@ -1087,7 +1112,8 @@ export default function AdminConsole() {
       setUpdSchools([]);
       setUpdDepts([]);
       setUpdLevels([]);
-      showToast("Update published live.");
+      setUpdIsUrgent(false);
+      showToast(updIsUrgent ? "Urgent Update published live!" : "Update published live.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to post update.");
     } finally {
@@ -1139,6 +1165,9 @@ export default function AdminConsole() {
           ? [String(u.level)]
           : []
     );
+    setEditUpdIsUrgent(Boolean(u.is_urgent));
+    setEditUpdDurationValue(24);
+    setEditUpdDurationUnit("hours");
   };
 
   const handleSaveUpdateEdit = async (e: React.FormEvent) => {
@@ -1167,6 +1196,10 @@ export default function AdminConsole() {
         school_codes: editUpdAudience === "targeted" && editUpdSchools.length > 0 ? editUpdSchools : null,
         department_codes: editUpdAudience === "targeted" && editUpdDepts.length > 0 ? editUpdDepts : null,
         levels: editUpdAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
+        is_urgent: editUpdIsUrgent,
+        popup_expires_at: editUpdIsUrgent
+          ? computePopupExpiryIso(editUpdDurationValue, editUpdDurationUnit)
+          : null,
       };
       const { data, error } = await sb
         .from("updates")
@@ -2952,6 +2985,60 @@ export default function AdminConsole() {
                 )}
               </div>
 
+              {/* Urgent Post-Welcome Pop-Up Alert Toggle + Duration (Minutes / Hours / Days / Months) */}
+              <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-3.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-[13px] font-medium text-foreground">
+                  <div>
+                    <span className="block font-semibold">Show as Urgent Pop-Up Alert</span>
+                    <span className="block text-[11.5px] font-normal text-foreground/55">
+                      Pops up right after the welcome screen until duration expires (stays in Updates tab forever)
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={updIsUrgent}
+                    onChange={(e) => setUpdIsUrgent(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-foreground"
+                  />
+                </label>
+                {updIsUrgent && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11.5px] font-medium text-foreground/65">
+                        Pop-Up Duration
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={updDurationValue}
+                        onChange={(e) =>
+                          setUpdDurationValue(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11.5px] font-medium text-foreground/65">
+                        Unit
+                      </label>
+                      <LiquidGlassSelect
+                        label="Duration Unit"
+                        placeholder="Unit"
+                        value={updDurationUnit}
+                        onChange={(v) => setUpdDurationUnit(v as PopupDurationUnit)}
+                        options={[
+                          { value: "minutes", label: "Minutes" },
+                          { value: "hours", label: "Hours" },
+                          { value: "days", label: "Days" },
+                          { value: "months", label: "Months" },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={updPosting}
@@ -2991,8 +3078,13 @@ export default function AdminConsole() {
                       onClick={() => openEditUpdateModal(u)}
                       className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      <p className="truncate text-[14.5px] font-semibold text-foreground">
-                        {u.title}
+                      <p className="flex items-center gap-1.5 truncate text-[14.5px] font-semibold text-foreground">
+                        <span className="truncate">{u.title}</span>
+                        {u.is_urgent && (
+                          <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">
+                            Urgent
+                          </span>
+                        )}
                       </p>
                       <p className="truncate text-[12px] text-foreground/55">
                         {u.category} · by {u.poster_name} ({u.poster_role})
@@ -4081,6 +4173,44 @@ export default function AdminConsole() {
                     />
                   </div>
                 )}
+                <div className="flex flex-col gap-2.5 rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-[12.5px] font-semibold text-foreground">
+                    <span>Show as Urgent Pop-Up Alert</span>
+                    <input
+                      type="checkbox"
+                      checked={editUpdIsUrgent}
+                      onChange={(e) => setEditUpdIsUrgent(e.target.checked)}
+                      className="h-4 w-4 accent-foreground"
+                    />
+                  </label>
+                  {editUpdIsUrgent && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={editUpdDurationValue}
+                        onChange={(e) =>
+                          setEditUpdDurationValue(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className={inputClass}
+                      />
+                      <LiquidGlassSelect
+                        label="Duration Unit"
+                        placeholder="Unit"
+                        value={editUpdDurationUnit}
+                        onChange={(v) => setEditUpdDurationUnit(v as PopupDurationUnit)}
+                        options={[
+                          { value: "minutes", label: "Minutes" },
+                          { value: "hours", label: "Hours" },
+                          { value: "days", label: "Days" },
+                          { value: "months", label: "Months" },
+                        ]}
+                      />
+                    </div>
+                  )}
+                </div>
+
                 </div>
               </div>
 
