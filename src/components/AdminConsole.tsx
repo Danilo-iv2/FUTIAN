@@ -3791,11 +3791,26 @@ export default function AdminConsole() {
             >
               <h3 className="text-[18px] font-bold">{getUserFullName(selectedContrib)}</h3>
               <p className="mt-0.5 text-[13px] text-foreground/60">
-                {selectedContrib.email} · {selectedContrib.regNumber}
+                {selectedContrib.email}
+                {selectedContrib.contributorCategory
+                  ? ` · ${
+                      selectedContrib.contributorCategory === "staff"
+                        ? "Staff / Official"
+                        : selectedContrib.contributorCategory === "student"
+                          ? "Student"
+                          : "Others"
+                    }`
+                  : ` · ${selectedContrib.regNumber}`}
               </p>
-              <p className="mt-2 text-[13px] text-foreground/75">
-                {selectedContrib.schoolName} — {selectedContrib.departmentName} ({selectedContrib.level} Level)
-              </p>
+              {selectedContrib.contributorNote ? (
+                <p className="mt-2 rounded-[14px] border border-border-subtle bg-foreground/[0.03] px-3 py-2 text-[13px] text-foreground/80">
+                  Role / Note: <strong>{selectedContrib.contributorNote}</strong>
+                </p>
+              ) : (
+                <p className="mt-2 text-[13px] text-foreground/75">
+                  {selectedContrib.schoolName} — {selectedContrib.departmentName} ({selectedContrib.level} Level)
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   type="button"

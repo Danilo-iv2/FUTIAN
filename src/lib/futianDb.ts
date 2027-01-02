@@ -133,6 +133,10 @@ export function mapProfileRowToUser(row: Record<string, unknown>): FutianUser {
     role: (row.role as FutianUser["role"]) || "student",
     contributorStatus:
       (row.contributor_status as FutianUser["contributorStatus"]) ?? null,
+    contributorCategory:
+      (row.contributor_category as FutianUser["contributorCategory"]) ?? null,
+    contributorNote:
+      typeof row.contributor_note === "string" ? row.contributor_note : null,
     plan: row.plan === "premium" ? "premium" : "free",
     planExpiresAt:
       typeof row.plan_expires_at === "string" ? row.plan_expires_at : null,

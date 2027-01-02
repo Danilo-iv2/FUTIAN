@@ -3,8 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { extractText } from "unpdf";
 import mammoth from "mammoth";
 import { getSupabaseServerClient } from "@/lib/supabase";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 const MAX_FILES = 10;
+const CONTRIBUTOR_DAILY_EXTRACT_LIMIT = 15;
 
 export async function POST(req: Request) {
   try {
@@ -33,12 +35,37 @@ export async function POST(req: Request) {
 
     const { data: profile } = await userClient
       .from("profiles")
-      .select("role, suspended")
+      .select("role, contributor_status, suspended")
       .eq("id", userData.user.id)
       .maybeSingle();
 
-    if (!profile || profile.role !== "admin" || profile.suspended) {
+    const isAdmin = Boolean(profile && profile.role === "admin" && !profile.suspended);
+    const isApprovedContributor = Boolean(
+      profile &&
+        profile.role === "contributor" &&
+        profile.contributor_status === "approved" &&
+        !profile.suspended
+    );
+
+    if (!isAdmin && !isApprovedContributor) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+    }
+
+    // Daily limit (15 generations/day) for Contributors to protect xAI credits
+    if (!isAdmin) {
+      const rl = checkRateLimit(
+        `contrib-extract:${userData.user.id}`,
+        CONTRIBUTOR_DAILY_EXTRACT_LIMIT,
+        24 * 60 * 60_000
+      );
+      if (!rl.allowed) {
+        return NextResponse.json(
+          {
+            error: `Daily AI Knowledge limit reached (${CONTRIBUTOR_DAILY_EXTRACT_LIMIT}/day for contributors). Please try again tomorrow.`,
+          },
+          { status: 429 }
+        );
+      }
     }
 
     const form = await req.formData();

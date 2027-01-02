@@ -5,9 +5,13 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
 import LiquidGlassMultiSelect from "@/components/LiquidGlassMultiSelect";
+import AdminKnowledgePanel, {
+  type KnowledgeRow,
+} from "@/components/AdminKnowledgePanel";
 import PasswordInput from "@/components/PasswordInput";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
+  changePasswordInSupabase,
   fetchCurrentSupabaseUser,
   signInWithSupabase,
   signOutFromSupabase,
@@ -20,43 +24,110 @@ import {
   validatePassword,
   type FutianUser,
 } from "@/lib/futiaSchools";
-import { uploadFileToR2 } from "@/lib/r2Client";
+import { deleteR2FilesFromClient, uploadFileToR2 } from "@/lib/r2Client";
 import {
   detectAttachmentType,
   generateLibraryDescription,
 } from "@/lib/autoDescription";
 
-type HubTab = "library" | "updates";
+type HubTab = "library" | "updates" | "knowledge" | "profile";
 type LibMaterialType = "document" | "image" | "text" | "video" | "audio";
+type PopupDurationUnit = "minutes" | "hours" | "days" | "months";
+
+interface HubAttachment {
+  url: string;
+  name: string;
+  type: string;
+  size?: number;
+}
 
 interface MyLibraryRow {
   id: string;
   title: string;
+  description: string;
   material_type: LibMaterialType;
+  audience: "everyone" | "targeted";
+  school_code: string | null;
+  department_code: string | null;
+  level: number | null;
+  school_codes?: string[] | null;
+  department_codes?: string[] | null;
+  levels?: number[] | null;
+  file_url: string | null;
+  file_name: string | null;
+  attachments?: HubAttachment[] | null;
   created_at: string;
 }
 
 interface MyUpdateRow {
   id: string;
   title: string;
-  category: string;
+  body: string | null;
+  image_url: string | null;
+  category: "general" | "academic" | "exams" | "memo" | "events";
+  audience: "everyone" | "targeted";
+  school_code: string | null;
+  department_code: string | null;
+  level: number | null;
+  school_codes?: string[] | null;
+  department_codes?: string[] | null;
+  levels?: number[] | null;
+  is_urgent?: boolean;
+  popup_expires_at?: string | null;
   created_at: string;
+}
+
+const HUB_TABS: { id: HubTab; label: string }[] = [
+  { id: "library", label: "Library" },
+  { id: "updates", label: "Updates" },
+  { id: "knowledge", label: "AI Knowledge" },
+  { id: "profile", label: "Profile" },
+];
+
+const HUB_TAB_STORAGE_KEY = "futian-hub-active-tab";
+
+function isHubTab(v: string | null): v is HubTab {
+  return Boolean(v && HUB_TABS.some((t) => t.id === v));
+}
+
+function computePopupExpiryIso(value: number, unit: PopupDurationUnit): string {
+  const n = Math.max(1, Number(value) || 1);
+  const msMap: Record<PopupDurationUnit, number> = {
+    minutes: 60_000,
+    hours: 3_600_000,
+    days: 86_400_000,
+    months: 30 * 86_400_000,
+  };
+  return new Date(Date.now() + n * msMap[unit]).toISOString();
 }
 
 export default function ContributorHub() {
   const [checking, setChecking] = useState(true);
   const [user, setUser] = useState<FutianUser | null>(null);
   const [activeTab, setActiveTab] = useState<HubTab>("library");
+  const [tabHydrated, setTabHydrated] = useState(false);
   const [themeMode, setThemeMode] = useState<"system" | "light" | "dark">("system");
   const [toast, setToast] = useState<string | null>(null);
 
-  // Auth state
+  // Auth mode: login | signup | forgot
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "forgot">("login");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
-  const [forgotMode, setForgotMode] = useState(false);
+
+  // Contributor Sign Up fields
+  const [suSurname, setSuSurname] = useState("");
+  const [suFirstName, setSuFirstName] = useState("");
+  const [suMiddleName, setSuMiddleName] = useState("");
+  const [suEmail, setSuEmail] = useState("");
+  const [suCategory, setSuCategory] = useState<string>("student");
+  const [suRoleNote, setSuRoleNote] = useState("");
+  const [suPassword, setSuPassword] = useState("");
+  const [suConfirmPassword, setSuConfirmPassword] = useState("");
+
+  // Forgot password (Brevo 6-digit OTP)
   const [forgotStep, setForgotStep] = useState<"email" | "code" | "reset">("email");
   const [forgotEmail, setForgotEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -64,11 +135,19 @@ export default function ContributorHub() {
   const [confirmResetPass, setConfirmResetPass] = useState("");
   const [requestingAccess, setRequestingAccess] = useState(false);
 
-  // My Published Items
+  // My Published Items (strictly own uploads)
   const [myLibrary, setMyLibrary] = useState<MyLibraryRow[]>([]);
   const [myUpdates, setMyUpdates] = useState<MyUpdateRow[]>([]);
+  const [myKnowledge, setMyKnowledge] = useState<KnowledgeRow[]>([]);
+  const [loadingContent, setLoadingContent] = useState(false);
 
-  // Library upload form
+  // Search & 2-step delete confirms
+  const [libSearch, setLibSearch] = useState("");
+  const [updSearch, setUpdSearch] = useState("");
+  const [confirmDeleteLibId, setConfirmDeleteLibId] = useState<string | null>(null);
+  const [confirmDeleteUpdId, setConfirmDeleteUpdId] = useState<string | null>(null);
+
+  // Library Upload form
   const [libTitle, setLibTitle] = useState("");
   const [libDesc, setLibDesc] = useState("");
   const [libType, setLibType] = useState<"mixed" | LibMaterialType>("mixed");
@@ -81,26 +160,94 @@ export default function ContributorHub() {
   const [libUploadProgress, setLibUploadProgress] = useState<string | null>(null);
   const [libUploading, setLibUploading] = useState(false);
 
-  // Updates post form
+  // Library Edit Modal
+  const [editingLib, setEditingLib] = useState<MyLibraryRow | null>(null);
+  const [editLibTitle, setEditLibTitle] = useState("");
+  const [editLibDesc, setEditLibDesc] = useState("");
+  const [editLibAudience, setEditLibAudience] = useState<"everyone" | "targeted">("everyone");
+  const [editLibSchools, setEditLibSchools] = useState<string[]>([]);
+  const [editLibDepts, setEditLibDepts] = useState<string[]>([]);
+  const [editLibLevels, setEditLibLevels] = useState<string[]>([]);
+  const [savingLibEdit, setSavingLibEdit] = useState(false);
+
+  // Updates Post form
   const [updTitle, setUpdTitle] = useState("");
   const [updBody, setUpdBody] = useState("");
-  const [updCategory, setUpdCategory] = useState<
-    "general" | "academic" | "exams" | "memo" | "events"
-  >("general");
+  const [updCategory, setUpdCategory] = useState<MyUpdateRow["category"]>("general");
   const [updAudience, setUpdAudience] = useState<"everyone" | "targeted">("everyone");
   const [updSchools, setUpdSchools] = useState<string[]>([]);
   const [updDepts, setUpdDepts] = useState<string[]>([]);
   const [updLevels, setUpdLevels] = useState<string[]>([]);
   const [updImageFile, setUpdImageFile] = useState<File | null>(null);
+  const [updIsUrgent, setUpdIsUrgent] = useState(false);
+  const [updDurationValue, setUpdDurationValue] = useState(24);
+  const [updDurationUnit, setUpdDurationUnit] = useState<PopupDurationUnit>("hours");
   const [updPosting, setUpdPosting] = useState(false);
+
+  // Updates Edit Modal
+  const [editingUpd, setEditingUpd] = useState<MyUpdateRow | null>(null);
+  const [editUpdTitle, setEditUpdTitle] = useState("");
+  const [editUpdBody, setEditUpdBody] = useState("");
+  const [editUpdCategory, setEditUpdCategory] = useState<MyUpdateRow["category"]>("general");
+  const [editUpdAudience, setEditUpdAudience] = useState<"everyone" | "targeted">("everyone");
+  const [editUpdSchools, setEditUpdSchools] = useState<string[]>([]);
+  const [editUpdDepts, setEditUpdDepts] = useState<string[]>([]);
+  const [editUpdLevels, setEditUpdLevels] = useState<string[]>([]);
+  const [editUpdIsUrgent, setEditUpdIsUrgent] = useState(false);
+  const [editUpdDurationValue, setEditUpdDurationValue] = useState(24);
+  const [editUpdDurationUnit, setEditUpdDurationUnit] = useState<PopupDurationUnit>("hours");
+  const [savingUpdEdit, setSavingUpdEdit] = useState(false);
+
+  // Profile password change
+  const [currPass, setCurrPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confPass, setConfPass] = useState("");
+  const [savingPass, setSavingPass] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
-    }, 3000);
+    }, 3200);
   }, []);
 
+  // Lock background page scroll when edit modal is open
+  useEffect(() => {
+    if (!editingLib && !editingUpd) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [editingLib, editingUpd]);
+
+  // Restore active Hub tab across refresh
+  useEffect(() => {
+    try {
+      const hashTab = window.location.hash.replace(/^#/, "").trim();
+      const stored = window.localStorage.getItem(HUB_TAB_STORAGE_KEY);
+      if (isHubTab(hashTab)) setActiveTab(hashTab);
+      else if (isHubTab(stored)) setActiveTab(stored);
+    } catch {
+      // ignore
+    } finally {
+      setTabHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!tabHydrated) return;
+    try {
+      window.localStorage.setItem(HUB_TAB_STORAGE_KEY, activeTab);
+      if (user && window.location.hash !== `#${activeTab}`) {
+        window.history.replaceState(null, "", `#${activeTab}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeTab, tabHydrated, user]);
+
+  // Theme sync
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("futian-theme");
@@ -114,8 +261,14 @@ export default function ContributorHub() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (themeMode === "system") delete root.dataset.theme;
-    else root.dataset.theme = themeMode;
+    if (themeMode === "system") {
+      const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      root.classList.toggle("dark", isDark);
+      root.setAttribute("data-theme", isDark ? "dark" : "light");
+    } else {
+      root.classList.toggle("dark", themeMode === "dark");
+      root.setAttribute("data-theme", themeMode);
+    }
     try {
       window.localStorage.setItem("futian-theme", themeMode);
     } catch {
@@ -126,90 +279,183 @@ export default function ContributorHub() {
   const loadMyContributions = useCallback(async (uid: string) => {
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
-    const [libRes, updRes] = await Promise.all([
-      sb
-        .from("library_items")
-        .select("id, title, material_type, created_at")
-        .eq("uploaded_by", uid)
-        .order("created_at", { ascending: false }),
-      sb
-        .from("updates")
-        .select("id, title, category, created_at")
-        .eq("posted_by", uid)
-        .order("created_at", { ascending: false }),
-    ]);
-    if (!libRes.error && Array.isArray(libRes.data)) {
-      setMyLibrary(libRes.data as MyLibraryRow[]);
-    }
-    if (!updRes.error && Array.isArray(updRes.data)) {
-      setMyUpdates(updRes.data as MyUpdateRow[]);
+    setLoadingContent(true);
+    try {
+      const [libRes, updRes, knowRes] = await Promise.all([
+        sb
+          .from("library_items")
+          .select("*")
+          .eq("uploaded_by", uid)
+          .order("created_at", { ascending: false }),
+        sb
+          .from("updates")
+          .select("*")
+          .eq("posted_by", uid)
+          .order("created_at", { ascending: false }),
+        sb
+          .from("ai_knowledge")
+          .select("*")
+          .eq("created_by", uid)
+          .order("updated_at", { ascending: false }),
+      ]);
+      if (!libRes.error && Array.isArray(libRes.data)) {
+        setMyLibrary(libRes.data as MyLibraryRow[]);
+      }
+      if (!updRes.error && Array.isArray(updRes.data)) {
+        setMyUpdates(updRes.data as MyUpdateRow[]);
+      }
+      if (!knowRes.error && Array.isArray(knowRes.data)) {
+        setMyKnowledge(knowRes.data as KnowledgeRow[]);
+      }
+    } finally {
+      setLoadingContent(false);
     }
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const fresh = await fetchCurrentSupabaseUser();
-    setUser(fresh);
-    if (
-      fresh &&
-      (fresh.role === "admin" ||
-        (fresh.role === "contributor" && fresh.contributorStatus === "approved"))
-    ) {
-      await loadMyContributions(fresh.id);
+    setChecking(true);
+    try {
+      const u = await fetchCurrentSupabaseUser();
+      setUser(u);
+      if (
+        u &&
+        (u.role === "admin" ||
+          (u.role === "contributor" && u.contributorStatus === "approved"))
+      ) {
+        await loadMyContributions(u.id);
+      }
+    } finally {
+      setChecking(false);
     }
   }, [loadMyContributions]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        await refreshProfile();
-      } finally {
-        setChecking(false);
-      }
-    })();
+    void refreshProfile();
   }, [refreshProfile]);
 
-  const isApproved = Boolean(
+  const isApprovedContributor = Boolean(
     user &&
       !user.suspended &&
       (user.role === "admin" ||
         (user.role === "contributor" && user.contributorStatus === "approved"))
   );
 
+  // Contributor Sign Up (rate-limited via /api/hub/signup)
+  const handleSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authBusy) return;
+    setAuthError(null);
+    setAuthInfo(null);
+
+    if (!suSurname.trim() || !suFirstName.trim() || !suMiddleName.trim()) {
+      setAuthError("Surname, First Name, and Middle Name are all required.");
+      return;
+    }
+    const emailErr = validateEmail(suEmail);
+    if (emailErr) {
+      setAuthError(emailErr);
+      return;
+    }
+    const passErr = validatePassword(suPassword);
+    if (passErr) {
+      setAuthError(passErr);
+      return;
+    }
+    if (suPassword !== suConfirmPassword) {
+      setAuthError("Passwords do not match.");
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const res = await fetch("/api/hub/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          surname: suSurname.trim(),
+          firstName: suFirstName.trim(),
+          middleName: suMiddleName.trim(),
+          email: suEmail.trim().toLowerCase(),
+          category: suCategory,
+          roleNote: suRoleNote.trim(),
+          password: suPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setAuthError(data.error || "Could not submit contributor application.");
+        return;
+      }
+
+      // Sign them in immediately so they see the Pending Approval status screen
+      const loginRes = await signInWithSupabase(
+        suEmail.trim().toLowerCase(),
+        suPassword
+      );
+      if (loginRes.user) {
+        setUser(loginRes.user);
+      } else {
+        setAuthMode("login");
+        setLoginEmail(suEmail.trim().toLowerCase());
+        setAuthInfo(data.message || "Application submitted! Log in to check approval status.");
+      }
+      setSuPassword("");
+      setSuConfirmPassword("");
+    } catch {
+      setAuthError("Network error. Please try again.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  // Contributor Login
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (authBusy) return;
     setAuthError(null);
     setAuthInfo(null);
+    const emailErr = validateEmail(loginEmail);
+    if (emailErr) {
+      setAuthError(emailErr);
+      return;
+    }
+    if (!loginPassword) {
+      setAuthError("Enter your password.");
+      return;
+    }
     setAuthBusy(true);
     try {
-      const { user: signedIn, error } = await signInWithSupabase(
-        loginEmail,
-        loginPassword
-      );
-      if (error || !signedIn) {
-        setAuthError(error || "Incorrect email or password.");
+      const res = await signInWithSupabase(loginEmail.trim().toLowerCase(), loginPassword);
+      if (res.error || !res.user) {
+        setAuthError(res.error || "Invalid email or password.");
         return;
       }
-      setUser(signedIn);
+      setUser(res.user);
       setLoginPassword("");
       if (
-        signedIn.role === "admin" ||
-        (signedIn.role === "contributor" && signedIn.contributorStatus === "approved")
+        res.user.role === "admin" ||
+        (res.user.role === "contributor" && res.user.contributorStatus === "approved")
       ) {
-        await loadMyContributions(signedIn.id);
+        void loadMyContributions(res.user.id);
       }
     } finally {
       setAuthBusy(false);
     }
   };
 
+  // Forgot Password (Brevo 6-digit OTP)
   const handleForgotSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (authBusy) return;
     setAuthError(null);
-    const err = validateEmail(forgotEmail);
-    if (err) {
-      setAuthError(err);
+    setAuthInfo(null);
+    const emailErr = validateEmail(forgotEmail);
+    if (emailErr) {
+      setAuthError(emailErr);
       return;
     }
     setAuthBusy(true);
@@ -219,45 +465,47 @@ export default function ContributorHub() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: forgotEmail.trim().toLowerCase() }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        setAuthError(data.error || "Could not send verification code.");
+        setAuthError(data.error || "Could not send code.");
         return;
       }
       setForgotStep("code");
-      setAuthInfo(data.message || "6-digit code sent to your email.");
+      setAuthInfo(`A 6-digit code was sent to ${forgotEmail.trim().toLowerCase()}.`);
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleForgotVerifyCode = async (e: React.FormEvent) => {
+  const handleForgotVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (authBusy) return;
     setAuthError(null);
+    const clean = otpCode.replace(/\D/g, "");
+    if (clean.length !== 6) {
+      setAuthError("Enter the 6-digit verification code.");
+      return;
+    }
     setAuthBusy(true);
     try {
       const res = await fetch("/api/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: forgotEmail.trim().toLowerCase(),
-          code: otpCode.replace(/\D/g, ""),
-        }),
+        body: JSON.stringify({ email: forgotEmail.trim().toLowerCase(), code: clean }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setAuthError(data.error || "Invalid or expired code.");
         return;
       }
-      setAuthInfo(null);
       setForgotStep("reset");
+      setAuthInfo(null);
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleForgotResetPass = async (e: React.FormEvent) => {
+  const handleForgotReset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (authBusy) return;
     setAuthError(null);
@@ -281,91 +529,140 @@ export default function ContributorHub() {
           newPassword: newResetPass,
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setAuthError(data.error || "Could not reset password.");
         return;
       }
-      setLoginEmail(forgotEmail.trim().toLowerCase());
-      setForgotMode(false);
+      setAuthMode("login");
       setForgotStep("email");
-      setOtpCode("");
+      setLoginEmail(forgotEmail.trim().toLowerCase());
       setNewResetPass("");
       setConfirmResetPass("");
-      setAuthInfo("Password reset. You can now sign in.");
+      setOtpCode("");
+      setAuthInfo("Password reset successfully. Sign in below.");
     } finally {
       setAuthBusy(false);
     }
   };
 
+  // Request Contributor Access (for an existing student account logging into /hub)
   const handleRequestContributorAccess = async () => {
-    if (requestingAccess) return;
+    if (requestingAccess || !user) return;
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
     setRequestingAccess(true);
     try {
-      const { data, error } = await sb.rpc("futian_request_contributor_access");
-      if (error || !data?.ok) {
-        showToast(error?.message || data?.error || "Could not submit application.");
+      const { error } = await sb.rpc("futian_request_contributor_access");
+      if (error) {
+        showToast(error.message || "Could not submit application.");
         return;
       }
       await refreshProfile();
-      showToast("Contributor application submitted for Admin review.");
+      showToast("Contributor request sent to Admin for approval.");
     } finally {
       setRequestingAccess(false);
     }
   };
 
-  const handleLibraryPublish = async (e: React.FormEvent) => {
+  // Options
+  const schoolOptions = useMemo(
+    () => FUTIA_SCHOOLS.map((s) => ({ value: s.code, label: s.name, badge: s.code })),
+    []
+  );
+  const levelOptions = useMemo(
+    () => STUDENT_LEVELS.map((l) => ({ value: String(l), label: `${l} Level` })),
+    []
+  );
+  const makeDeptOptions = (schools: string[]) => {
+    const src =
+      schools.length > 0
+        ? FUTIA_SCHOOLS.filter((s) => schools.includes(s.code))
+        : FUTIA_SCHOOLS;
+    return src.flatMap((s) =>
+      s.departments.map((d) => ({
+        value: d.code,
+        label: d.name,
+        badge: d.code,
+        group: s.code,
+      }))
+    );
+  };
+  const libDeptOptions = useMemo(() => makeDeptOptions(libSchools), [libSchools]);
+  const updDeptOptions = useMemo(() => makeDeptOptions(updSchools), [updSchools]);
+  const editLibDeptOptions = useMemo(() => makeDeptOptions(editLibSchools), [editLibSchools]);
+  const editUpdDeptOptions = useMemo(() => makeDeptOptions(editUpdSchools), [editUpdSchools]);
+
+  // Filtered own lists
+  const filteredMyLibrary = useMemo(() => {
+    const q = libSearch.trim().toLowerCase();
+    if (!q) return myLibrary;
+    return myLibrary.filter(
+      (i) =>
+        i.title.toLowerCase().includes(q) ||
+        (i.description || "").toLowerCase().includes(q) ||
+        i.material_type.toLowerCase().includes(q)
+    );
+  }, [myLibrary, libSearch]);
+
+  const filteredMyUpdates = useMemo(() => {
+    const q = updSearch.trim().toLowerCase();
+    if (!q) return myUpdates;
+    return myUpdates.filter(
+      (u) =>
+        u.title.toLowerCase().includes(q) ||
+        (u.body || "").toLowerCase().includes(q) ||
+        u.category.toLowerCase().includes(q)
+    );
+  }, [myUpdates, updSearch]);
+
+  // Library Upload
+  const handleUploadLibrary = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (libUploading || !user || !isApproved) return;
+    if (libUploading || !user) return;
     if (!libTitle.trim()) {
       showToast("Enter a material title.");
+      return;
+    }
+    if (libType !== "text" && libFiles.length === 0) {
+      showToast("Please select one or more files to upload.");
       return;
     }
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
 
     setLibUploading(true);
-    setLibUploadProgress(null);
     try {
-      const uploadedAttachments: {
-        name: string;
-        url: string;
-        sizeBytes: number;
-        type: "document" | "image" | "video" | "audio";
-      }[] = [];
-
+      const uploadedAttachments: HubAttachment[] = [];
       if (libType !== "text" && libFiles.length > 0) {
         for (let i = 0; i < libFiles.length; i++) {
           const f = libFiles[i];
-          setLibUploadProgress(`Uploading ${i + 1}/${libFiles.length}…`);
-          const attType = detectAttachmentType(f);
-          const uploaded = await uploadFileToR2(f, "library", {
-            forceImageCompress: attType === "image",
-          });
+          setLibUploadProgress(`Uploading ${i + 1} of ${libFiles.length}…`);
+          const res = await uploadFileToR2(f, "library");
           uploadedAttachments.push({
-            name: uploaded.fileName,
-            url: uploaded.publicUrl,
-            sizeBytes: uploaded.fileSize,
-            type: attType,
+            url: res.publicUrl,
+            name: res.fileName,
+            type: detectAttachmentType(f),
+            size: res.fileSize,
           });
         }
       }
 
-      const firstFile = uploadedAttachments[0] ?? null;
-      const resolvedMaterialType: LibMaterialType =
-        libType === "mixed" ? firstFile?.type ?? "document" : libType;
+      const effectiveMaterialType: LibMaterialType =
+        libType === "mixed"
+          ? ((uploadedAttachments[0]?.type as LibMaterialType) || "document")
+          : libType;
+
       const finalDescription =
         libDesc.trim() ||
         generateLibraryDescription({
           title: libTitle.trim(),
-          materialType: resolvedMaterialType,
-          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
+          materialType: effectiveMaterialType,
           audience: libAudience,
           schoolCodes: libSchools,
           departmentCodes: libDepts,
           levels: libLevels,
+          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
         });
 
       const primarySchool = FUTIA_SCHOOLS.find((s) => s.code === libSchools[0]);
@@ -381,7 +678,7 @@ export default function ContributorHub() {
         .insert({
           title: libTitle.trim(),
           description: finalDescription,
-          material_type: resolvedMaterialType,
+          material_type: effectiveMaterialType,
           audience: libAudience,
           school_code: libAudience === "targeted" && libSchools[0] ? libSchools[0] : null,
           school_name: libAudience === "targeted" && primarySchool ? primarySchool.name : null,
@@ -391,23 +688,26 @@ export default function ContributorHub() {
           school_codes: libAudience === "targeted" && libSchools.length > 0 ? libSchools : null,
           department_codes: libAudience === "targeted" && libDepts.length > 0 ? libDepts : null,
           levels: libAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
-          file_url: firstFile?.url ?? null,
-          file_name: firstFile?.name ?? null,
-          file_size_bytes: firstFile?.sizeBytes ?? null,
-          files: uploadedAttachments,
-          text_content: libType === "text" ? libTextContent.trim() : null,
+          file_url: uploadedAttachments[0]?.url ?? null,
+          file_name: uploadedAttachments[0]?.name ?? null,
+          file_size: uploadedAttachments[0]?.size
+            ? `${Math.max(1, Math.round(uploadedAttachments[0].size / 1024))} KB`
+            : null,
+          attachments: uploadedAttachments,
+          text_content: libType === "text" ? libTextContent.trim() || null : null,
           uploaded_by: user.id,
           uploader_name: getUserFullName(user),
           uploader_role: user.role === "admin" ? "Admin" : "Contributor",
           status: "published",
         })
-        .select("id, title, material_type, created_at")
+        .select("*")
         .single();
 
       if (error || !data) {
         showToast(error?.message || "Failed to publish material.");
         return;
       }
+
       setMyLibrary((prev) => [data as MyLibraryRow, ...prev]);
       setLibTitle("");
       setLibDesc("");
@@ -416,7 +716,11 @@ export default function ContributorHub() {
       setLibSchools([]);
       setLibDepts([]);
       setLibLevels([]);
-      showToast("Published live to FUTIAN Library.");
+      showToast(
+        uploadedAttachments.length > 1
+          ? `Published pack (${uploadedAttachments.length} files) to Library.`
+          : "Published to Library!"
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -425,15 +729,105 @@ export default function ContributorHub() {
     }
   };
 
-  const handleUpdatePublish = async (e: React.FormEvent) => {
+  const openEditLibrary = (item: MyLibraryRow) => {
+    setEditingLib(item);
+    setEditLibTitle(item.title);
+    setEditLibDesc(item.description || "");
+    setEditLibAudience(item.audience);
+    setEditLibSchools(
+      item.school_codes && item.school_codes.length > 0
+        ? item.school_codes
+        : item.school_code
+          ? [item.school_code]
+          : []
+    );
+    setEditLibDepts(
+      item.department_codes && item.department_codes.length > 0
+        ? item.department_codes
+        : item.department_code
+          ? [item.department_code]
+          : []
+    );
+    setEditLibLevels(
+      item.levels && item.levels.length > 0
+        ? item.levels.map(String)
+        : item.level
+          ? [String(item.level)]
+          : []
+    );
+  };
+
+  const handleSaveLibraryEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (updPosting || !user || !isApproved) return;
+    if (!editingLib || savingLibEdit) return;
+    if (!editLibTitle.trim()) {
+      showToast("Title cannot be empty.");
+      return;
+    }
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    setSavingLibEdit(true);
+    try {
+      const parsedLevels = editLibLevels.map((l) => Number(l)).filter((n) => Number.isFinite(n));
+      const { data, error } = await sb
+        .from("library_items")
+        .update({
+          title: editLibTitle.trim(),
+          description: editLibDesc.trim(),
+          audience: editLibAudience,
+          school_code: editLibAudience === "targeted" && editLibSchools[0] ? editLibSchools[0] : null,
+          department_code: editLibAudience === "targeted" && editLibDepts[0] ? editLibDepts[0] : null,
+          level: editLibAudience === "targeted" && parsedLevels[0] ? parsedLevels[0] : null,
+          school_codes: editLibAudience === "targeted" && editLibSchools.length > 0 ? editLibSchools : null,
+          department_codes: editLibAudience === "targeted" && editLibDepts.length > 0 ? editLibDepts : null,
+          levels: editLibAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
+        })
+        .eq("id", editingLib.id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        showToast(error?.message || "Could not save changes.");
+        return;
+      }
+      setMyLibrary((prev) =>
+        prev.map((i) => (i.id === editingLib.id ? (data as MyLibraryRow) : i))
+      );
+      setEditingLib(null);
+      showToast("Library material updated.");
+    } finally {
+      setSavingLibEdit(false);
+    }
+  };
+
+  const handleDeleteMyLibrary = async (item: MyLibraryRow) => {
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    const { error } = await sb.from("library_items").delete().eq("id", item.id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    const urls = new Set<string>();
+    if (item.file_url) urls.add(item.file_url);
+    if (Array.isArray(item.attachments)) {
+      for (const a of item.attachments) if (a?.url) urls.add(a.url);
+    }
+    if (urls.size > 0) void deleteR2FilesFromClient(Array.from(urls));
+    setMyLibrary((prev) => prev.filter((i) => i.id !== item.id));
+    setConfirmDeleteLibId(null);
+    showToast("Material & files removed.");
+  };
+
+  // Post Update (with Urgent Pop-Up Alert support!)
+  const handlePostUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (updPosting || !user) return;
     if (!updTitle.trim()) {
       showToast("Enter an update title.");
       return;
     }
     if (!updBody.trim() && !updImageFile) {
-      showToast("Add text or attach an image memo.");
+      showToast("Add text or an image memo.");
       return;
     }
     const sb = getSupabaseBrowserClient();
@@ -448,11 +842,7 @@ export default function ContributorHub() {
         });
         imageUrl = uploaded.publicUrl;
       }
-
-      const parsedLevels = updLevels
-        .map((l) => Number(l))
-        .filter((n) => Number.isFinite(n));
-
+      const parsedLevels = updLevels.map((l) => Number(l)).filter((n) => Number.isFinite(n));
       const { data, error } = await sb
         .from("updates")
         .insert({
@@ -471,14 +861,19 @@ export default function ContributorHub() {
           poster_name: getUserFullName(user),
           poster_role: user.role === "admin" ? "Admin" : "Contributor",
           status: "published",
+          is_urgent: updIsUrgent,
+          popup_expires_at: updIsUrgent
+            ? computePopupExpiryIso(updDurationValue, updDurationUnit)
+            : null,
         })
-        .select("id, title, category, created_at")
+        .select("*")
         .single();
 
       if (error || !data) {
         showToast(error?.message || "Failed to publish update.");
         return;
       }
+
       setMyUpdates((prev) => [data as MyUpdateRow, ...prev]);
       setUpdTitle("");
       setUpdBody("");
@@ -486,7 +881,8 @@ export default function ContributorHub() {
       setUpdSchools([]);
       setUpdDepts([]);
       setUpdLevels([]);
-      showToast("Update published live.");
+      setUpdIsUrgent(false);
+      showToast(updIsUrgent ? "Urgent Update published live!" : "Update published live!");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to publish update.");
     } finally {
@@ -494,66 +890,126 @@ export default function ContributorHub() {
     }
   };
 
-  const handleDeleteMyLibrary = async (id: string) => {
+  const openEditUpdate = (u: MyUpdateRow) => {
+    setEditingUpd(u);
+    setEditUpdTitle(u.title);
+    setEditUpdBody(u.body || "");
+    setEditUpdCategory(u.category);
+    setEditUpdAudience(u.audience);
+    setEditUpdSchools(
+      u.school_codes && u.school_codes.length > 0
+        ? u.school_codes
+        : u.school_code
+          ? [u.school_code]
+          : []
+    );
+    setEditUpdDepts(
+      u.department_codes && u.department_codes.length > 0
+        ? u.department_codes
+        : u.department_code
+          ? [u.department_code]
+          : []
+    );
+    setEditUpdLevels(
+      u.levels && u.levels.length > 0
+        ? u.levels.map(String)
+        : u.level
+          ? [String(u.level)]
+          : []
+    );
+    setEditUpdIsUrgent(Boolean(u.is_urgent));
+    setEditUpdDurationValue(24);
+    setEditUpdDurationUnit("hours");
+  };
+
+  const handleSaveUpdateEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUpd || savingUpdEdit) return;
+    if (!editUpdTitle.trim()) {
+      showToast("Title cannot be empty.");
+      return;
+    }
     const sb = getSupabaseBrowserClient();
     if (!sb) return;
-    const { error } = await sb.from("library_items").delete().eq("id", id);
+    setSavingUpdEdit(true);
+    try {
+      const parsedLevels = editUpdLevels.map((l) => Number(l)).filter((n) => Number.isFinite(n));
+      const { data, error } = await sb
+        .from("updates")
+        .update({
+          title: editUpdTitle.trim(),
+          body: editUpdBody.trim() || null,
+          category: editUpdCategory,
+          audience: editUpdAudience,
+          school_code: editUpdAudience === "targeted" && editUpdSchools[0] ? editUpdSchools[0] : null,
+          department_code: editUpdAudience === "targeted" && editUpdDepts[0] ? editUpdDepts[0] : null,
+          level: editUpdAudience === "targeted" && parsedLevels[0] ? parsedLevels[0] : null,
+          school_codes: editUpdAudience === "targeted" && editUpdSchools.length > 0 ? editUpdSchools : null,
+          department_codes: editUpdAudience === "targeted" && editUpdDepts.length > 0 ? editUpdDepts : null,
+          levels: editUpdAudience === "targeted" && parsedLevels.length > 0 ? parsedLevels : null,
+          is_urgent: editUpdIsUrgent,
+          popup_expires_at: editUpdIsUrgent
+            ? computePopupExpiryIso(editUpdDurationValue, editUpdDurationUnit)
+            : null,
+        })
+        .eq("id", editingUpd.id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        showToast(error?.message || "Could not update post.");
+        return;
+      }
+      setMyUpdates((prev) =>
+        prev.map((item) => (item.id === editingUpd.id ? (data as MyUpdateRow) : item))
+      );
+      setEditingUpd(null);
+      showToast("Update saved.");
+    } finally {
+      setSavingUpdEdit(false);
+    }
+  };
+
+  const handleDeleteMyUpdate = async (u: MyUpdateRow) => {
+    const sb = getSupabaseBrowserClient();
+    if (!sb) return;
+    const { error } = await sb.from("updates").delete().eq("id", u.id);
     if (error) {
       showToast(error.message);
       return;
     }
-    setMyLibrary((prev) => prev.filter((i) => i.id !== id));
-    showToast("Removed from Library.");
+    if (u.image_url) void deleteR2FilesFromClient([u.image_url]);
+    setMyUpdates((prev) => prev.filter((item) => item.id !== u.id));
+    setConfirmDeleteUpdId(null);
+    showToast("Update & media removed.");
   };
 
-  const handleDeleteMyUpdate = async (id: string) => {
-    const sb = getSupabaseBrowserClient();
-    if (!sb) return;
-    const { error } = await sb.from("updates").delete().eq("id", id);
-    if (error) {
-      showToast(error.message);
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || savingPass) return;
+    const passErr = validatePassword(newPass);
+    if (passErr) {
+      showToast(passErr);
       return;
     }
-    setMyUpdates((prev) => prev.filter((u) => u.id !== id));
-    showToast("Update removed.");
+    if (newPass !== confPass) {
+      showToast("New passwords do not match.");
+      return;
+    }
+    setSavingPass(true);
+    try {
+      const res = await changePasswordInSupabase(user.email, currPass, newPass);
+      if (!res.ok) {
+        showToast(res.error || "Could not update password.");
+        return;
+      }
+      setCurrPass("");
+      setNewPass("");
+      setConfPass("");
+      showToast("Password updated successfully.");
+    } finally {
+      setSavingPass(false);
+    }
   };
-
-  const schoolOptions = useMemo(
-    () => FUTIA_SCHOOLS.map((s) => ({ value: s.code, label: s.name, badge: s.code })),
-    []
-  );
-  const libDeptOptions = useMemo(() => {
-    const src =
-      libSchools.length > 0
-        ? FUTIA_SCHOOLS.filter((s) => libSchools.includes(s.code))
-        : FUTIA_SCHOOLS;
-    return src.flatMap((s) =>
-      s.departments.map((d) => ({
-        value: d.code,
-        label: d.name,
-        badge: d.code,
-        group: s.code,
-      }))
-    );
-  }, [libSchools]);
-  const updDeptOptions = useMemo(() => {
-    const src =
-      updSchools.length > 0
-        ? FUTIA_SCHOOLS.filter((s) => updSchools.includes(s.code))
-        : FUTIA_SCHOOLS;
-    return src.flatMap((s) =>
-      s.departments.map((d) => ({
-        value: d.code,
-        label: d.name,
-        badge: d.code,
-        group: s.code,
-      }))
-    );
-  }, [updSchools]);
-  const levelOptions = useMemo(
-    () => STUDENT_LEVELS.map((l) => ({ value: String(l), label: `${l} Level` })),
-    []
-  );
 
   const inputClass =
     "w-full rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2.5 text-[14px] text-foreground placeholder:text-foreground/40 outline-none focus:border-foreground/35";
@@ -561,37 +1017,78 @@ export default function ContributorHub() {
   if (checking) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-background text-foreground">
-        <div className="liquid-glass rounded-full px-5 py-2.5 text-[13.5px] font-medium text-foreground/70">
-          Loading FUTIAN Hub…
+        <div className="liquid-glass rounded-full px-6 py-3 text-[13.5px] font-medium text-foreground/70">
+          Loading Contributor Hub…
         </div>
       </main>
     );
   }
 
-  // 1. Not Signed In
+  // 1. NOT LOGGED IN — Standalone Log In / Sign Up / Forgotten Password
   if (!user) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
-        <div className="liquid-glass-strong w-full max-w-[420px] rounded-[30px] p-6 sm:p-7">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-extrabold tracking-[0.16em]">
+      <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-8 text-foreground">
+        <div className="liquid-glass-strong w-full max-w-[440px] rounded-[30px] p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-extrabold tracking-[0.18em] text-foreground/65">
               FUTIAN HUB
             </span>
             <Link
               href="/"
-              className="text-[12px] font-medium text-foreground/60 hover:text-foreground"
+              className="liquid-glass-chip rounded-full px-3 py-1 text-[11.5px] font-medium text-foreground/75 hover:text-foreground"
             >
-              Back to FUTIAN
+              FUTIAN App
             </Link>
           </div>
 
-          <h1 className="mt-4 text-[22px] font-bold tracking-tight">
-            {forgotMode ? "Reset Password" : "Contributor Sign In"}
+          {authMode !== "forgot" && (
+            <div className="mt-4 grid grid-cols-2 gap-1 rounded-full border border-border-subtle bg-foreground/[0.04] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+                className={`cursor-pointer rounded-full py-2 text-[13px] font-semibold transition-all ${
+                  authMode === "login"
+                    ? "bg-foreground text-background shadow-sm"
+                    : "text-foreground/70 hover:text-foreground"
+                }`}
+              >
+                Log In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("signup");
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+                className={`cursor-pointer rounded-full py-2 text-[13px] font-semibold transition-all ${
+                  authMode === "signup"
+                    ? "bg-foreground text-background shadow-sm"
+                    : "text-foreground/70 hover:text-foreground"
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+          )}
+
+          <h1 className="mt-4 text-[21px] font-bold tracking-tight">
+            {authMode === "login"
+              ? "Contributor Sign In"
+              : authMode === "signup"
+                ? "Apply as Contributor"
+                : "Reset Password"}
           </h1>
-          <p className="mt-1 text-[13px] text-foreground/60">
-            {forgotMode
-              ? "Enter your email to receive a 6-digit verification code."
-              : "Sign in with your FUTIAN student account to apply or publish."}
+          <p className="mt-1 text-[13px] text-foreground/55">
+            {authMode === "login"
+              ? "Sign in with your Contributor Hub credentials."
+              : authMode === "signup"
+                ? "Create your contributor account. Admin approval is required before publishing."
+                : "Enter your email to receive a 6-digit verification code."}
           </p>
 
           {authError && (
@@ -605,7 +1102,7 @@ export default function ContributorHub() {
             </div>
           )}
 
-          {!forgotMode ? (
+          {authMode === "login" && (
             <form onSubmit={handleLogin} className="mt-5 flex flex-col gap-3.5">
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-medium text-foreground/65">Email</label>
@@ -614,7 +1111,7 @@ export default function ContributorHub() {
                   required
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="Enter email"
+                  placeholder="name@example.com"
                   className={inputClass}
                 />
               </div>
@@ -628,236 +1125,346 @@ export default function ContributorHub() {
                   className={inputClass}
                 />
               </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotMode(true);
-                    setForgotStep("email");
-                    setForgotEmail(loginEmail);
-                    setAuthError(null);
-                    setAuthInfo(null);
-                  }}
-                  className="cursor-pointer text-[12.5px] font-medium text-foreground/65 underline underline-offset-2 hover:text-foreground"
-                >
-                  Forgotten password?
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("forgot");
+                  setForgotStep("email");
+                  setForgotEmail(loginEmail);
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+                className="self-end cursor-pointer text-[12.5px] font-medium text-foreground/65 underline underline-offset-2 hover:text-foreground"
+              >
+                Forgotten password?
+              </button>
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background transition-transform active:scale-[0.98] disabled:opacity-50"
+              >
+                {authBusy ? "Signing in…" : "Sign In"}
+              </button>
+            </form>
+          )}
+
+          {authMode === "signup" && (
+            <form onSubmit={handleSignup} className="mt-5 flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">Surname</label>
+                <input
+                  type="text"
+                  required
+                  value={suSurname}
+                  onChange={(e) => setSuSurname(e.target.value)}
+                  placeholder="e.g. Okonkwo"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">First Name</label>
+                <input
+                  type="text"
+                  required
+                  value={suFirstName}
+                  onChange={(e) => setSuFirstName(e.target.value)}
+                  placeholder="e.g. Daniel"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">Middle Name</label>
+                <input
+                  type="text"
+                  required
+                  value={suMiddleName}
+                  onChange={(e) => setSuMiddleName(e.target.value)}
+                  placeholder="e.g. Chidi"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={suEmail}
+                  onChange={(e) => setSuEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">Category</label>
+                <LiquidGlassSelect
+                  label="Contributor Category"
+                  placeholder="Select category"
+                  value={suCategory}
+                  onChange={setSuCategory}
+                  options={[
+                    { value: "student", label: "Student" },
+                    { value: "staff", label: "Staff / Official" },
+                    { value: "others", label: "Others" },
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">
+                  Department / Role Note (optional)
+                </label>
+                <input
+                  type="text"
+                  value={suRoleNote}
+                  onChange={(e) => setSuRoleNote(e.target.value)}
+                  placeholder="e.g. 200L CPE Course Rep, SUG PRO, Lecturer"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">Password</label>
+                <PasswordInput
+                  required
+                  value={suPassword}
+                  onChange={(e) => setSuPassword(e.target.value)}
+                  placeholder="Min. 6 characters"
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-foreground/65">
+                  Confirm Password
+                </label>
+                <PasswordInput
+                  required
+                  value={suConfirmPassword}
+                  onChange={(e) => setSuConfirmPassword(e.target.value)}
+                  placeholder="Retype password"
+                  className={inputClass}
+                />
               </div>
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background transition-transform active:scale-[0.98] disabled:opacity-50"
               >
-                {authBusy ? "Signing in…" : "Sign In"}
+                {authBusy ? "Submitting…" : "Submit Contributor Application"}
               </button>
-              <p className="mt-1 text-center text-[12.5px] text-foreground/55">
-                Need a FUTIAN account first?{" "}
-                <Link href="/" className="font-semibold text-foreground underline underline-offset-2">
-                  Sign up on FUTIAN
-                </Link>
-              </p>
             </form>
-          ) : forgotStep === "email" ? (
-            <form onSubmit={handleForgotSendCode} className="mt-5 flex flex-col gap-3.5">
-              <input
-                type="email"
-                required
-                value={forgotEmail}
-                onChange={(e) => setForgotEmail(e.target.value)}
-                placeholder="Enter email"
-                className={inputClass}
-              />
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14px] font-semibold text-background disabled:opacity-50"
-              >
-                {authBusy ? "Sending…" : "Send 6-Digit Code"}
-              </button>
+          )}
+
+          {authMode === "forgot" && (
+            <>
+              {forgotStep === "email" && (
+                <form onSubmit={handleForgotSendCode} className="mt-5 flex flex-col gap-3.5">
+                  <input
+                    type="email"
+                    required
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="Enter your email"
+                    className={inputClass}
+                  />
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background disabled:opacity-50"
+                  >
+                    {authBusy ? "Sending code…" : "Send 6-Digit Code"}
+                  </button>
+                </form>
+              )}
+              {forgotStep === "code" && (
+                <form onSubmit={handleForgotVerify} className="mt-5 flex flex-col gap-3.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="000000"
+                    className={`${inputClass} text-center font-mono text-[20px] tracking-[0.35em]`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background disabled:opacity-50"
+                  >
+                    {authBusy ? "Verifying…" : "Verify Code"}
+                  </button>
+                </form>
+              )}
+              {forgotStep === "reset" && (
+                <form onSubmit={handleForgotReset} className="mt-5 flex flex-col gap-3.5">
+                  <PasswordInput
+                    required
+                    value={newResetPass}
+                    onChange={(e) => setNewResetPass(e.target.value)}
+                    placeholder="New password (min 6 chars)"
+                    className={inputClass}
+                  />
+                  <PasswordInput
+                    required
+                    value={confirmResetPass}
+                    onChange={(e) => setConfirmResetPass(e.target.value)}
+                    placeholder="Confirm new password"
+                    className={inputClass}
+                  />
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14.5px] font-semibold text-background disabled:opacity-50"
+                  >
+                    {authBusy ? "Updating…" : "Save New Password"}
+                  </button>
+                </form>
+              )}
               <button
                 type="button"
-                onClick={() => setForgotMode(false)}
-                className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[13.5px] font-medium"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+                className="mt-4 w-full cursor-pointer text-center text-[13px] font-medium text-foreground/65 hover:text-foreground"
               >
-                Back to Sign In
+                ← Back to Sign In
               </button>
-            </form>
-          ) : forgotStep === "code" ? (
-            <form onSubmit={handleForgotVerifyCode} className="mt-5 flex flex-col gap-3.5">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="6-digit OTP code"
-                className={`${inputClass} text-center font-mono text-[18px] tracking-[0.25em]`}
-              />
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14px] font-semibold text-background disabled:opacity-50"
-              >
-                {authBusy ? "Verifying…" : "Verify Code"}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleForgotResetPass} className="mt-5 flex flex-col gap-3.5">
-              <PasswordInput
-                required
-                value={newResetPass}
-                onChange={(e) => setNewResetPass(e.target.value)}
-                placeholder="New password (min 6 chars)"
-                className={inputClass}
-              />
-              <PasswordInput
-                required
-                value={confirmResetPass}
-                onChange={(e) => setConfirmResetPass(e.target.value)}
-                placeholder="Confirm new password"
-                className={inputClass}
-              />
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14px] font-semibold text-background disabled:opacity-50"
-              >
-                {authBusy ? "Updating…" : "Update Password"}
-              </button>
-            </form>
+            </>
           )}
         </div>
       </main>
     );
   }
 
-  // 2. Signed in, but not yet an Approved Contributor
-  if (!isApproved) {
+  // 2. LOGGED IN BUT NOT YET APPROVED
+  if (!isApprovedContributor) {
     const status = user.contributorStatus;
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
-        <div className="liquid-glass-strong w-full max-w-[440px] rounded-[30px] p-6 text-center sm:p-7">
-          <span className="text-[12.5px] font-extrabold tracking-[0.16em] text-foreground/65">
-            FUTIAN HUB
+      <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-8 text-foreground">
+        <div className="liquid-glass-strong w-full max-w-[460px] rounded-[30px] p-6 text-center sm:p-7">
+          <span className="text-[12px] font-extrabold tracking-[0.18em] text-foreground/60">
+            FUTIAN CONTRIBUTOR HUB
           </span>
-          <h1 className="mt-3 text-[21px] font-bold tracking-tight">
+          <h1 className="mt-3 text-[21px] font-bold">
             {status === "pending"
-              ? "Application Pending Review"
+              ? "Pending Admin Approval"
               : status === "rejected"
                 ? "Application Not Approved"
                 : status === "suspended"
                   ? "Contributor Access Suspended"
-                  : "Apply to Become a Contributor"}
+                  : "Request Contributor Access"}
           </h1>
           <p className="mt-2 text-[13.5px] leading-relaxed text-foreground/65">
             {status === "pending"
-              ? `Hi ${getUserFullName(user)}, your contributor application is waiting for Admin approval. Once approved, you'll get an email and instant publishing access.`
+              ? `Hi ${getUserFullName(user)}, your Contributor Hub application is waiting for Admin review. Once approved, you can upload Library materials, post Campus Updates, and contribute AI Knowledge.`
               : status === "rejected"
-                ? "Your previous contributor application was not approved. You can re-apply below or contact hellofutian@gmail.com."
+                ? "Your contributor request was declined by the Admin. Contact hellofutian@gmail.com if you believe this was a mistake."
                 : status === "suspended"
                   ? "Your contributor access is currently suspended. Contact hellofutian@gmail.com for assistance."
-                  : `Signed in as ${getUserFullName(user)} (${user.regNumber}). Submit your request below for Admin approval to upload Library materials and post campus Updates.`}
+                  : `Signed in as ${getUserFullName(user)} (${user.email}). Submit a contributor request for Admin approval.`}
           </p>
 
-          <div className="mt-6 flex flex-col gap-2.5">
-            {status === "pending" ? (
-              <button
-                type="button"
-                onClick={() => void refreshProfile()}
-                className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98]"
-              >
-                Refresh Status
-              </button>
-            ) : status !== "suspended" ? (
+          <div className="mt-5 flex flex-col gap-2.5">
+            {!status && (
               <button
                 type="button"
                 disabled={requestingAccess}
                 onClick={() => void handleRequestContributorAccess()}
-                className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                className="w-full cursor-pointer rounded-full bg-foreground py-3 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
               >
                 {requestingAccess ? "Submitting…" : "Request Contributor Access"}
               </button>
-            ) : null}
-
+            )}
+            <button
+              type="button"
+              onClick={() => void refreshProfile()}
+              className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[13.5px] font-medium"
+            >
+              Refresh Status
+            </button>
             <button
               type="button"
               onClick={async () => {
                 await signOutFromSupabase();
                 setUser(null);
               }}
-              className="liquid-glass-chip w-full cursor-pointer rounded-full py-2.5 text-[13.5px] font-medium text-foreground/80"
+              className="w-full cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 py-2.5 text-[13.5px] font-medium text-red-500"
             >
               Log out
             </button>
           </div>
         </div>
-
-        {toast &&
-          typeof document !== "undefined" &&
-          createPortal(
-            <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[140] flex justify-center px-4">
-              <div className="liquid-glass-strong pointer-events-auto max-w-[90vw] rounded-full px-5 py-2.5 text-center text-[13px] font-medium text-foreground shadow-lg">
-                {toast}
-              </div>
-            </div>,
-            document.body
-          )}
       </main>
     );
   }
 
-  // 3. Approved Contributor Dashboard
+  // 3. APPROVED CONTRIBUTOR WORKSPACE (4 Tabs: Library, Updates, AI Knowledge, Profile)
+  const categoryLabel =
+    user.contributorCategory === "staff"
+      ? "Staff / Official"
+      : user.contributorCategory === "student"
+        ? "Student"
+        : user.contributorCategory === "others"
+          ? "Others"
+          : user.role === "admin"
+            ? "Admin"
+            : "Contributor";
+
   return (
     <main className="min-h-dvh bg-background text-foreground">
+      {/* Sticky Header */}
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-background/80 px-4 py-3.5 backdrop-blur-xl sm:px-6">
-        <div className="mx-auto flex max-w-[1040px] items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-[14px] font-extrabold tracking-[0.16em]">
+        <div className="mx-auto flex max-w-[1120px] items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[14px] font-extrabold tracking-[0.16em] text-foreground">
               FUTIAN HUB
             </span>
-            <span className="hidden rounded-full bg-foreground/8 px-2.5 py-0.5 text-[11px] font-medium text-foreground/65 sm:inline-block">
-              {getUserFullName(user)}
+            <span className="hidden rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 md:inline-block">
+              Approved Contributor
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className="liquid-glass-chip rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/80 hover:text-foreground"
+            <button
+              type="button"
+              onClick={() => void loadMyContributions(user.id)}
+              disabled={loadingContent}
+              className="liquid-glass-chip cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium text-foreground/80 hover:text-foreground active:scale-95 disabled:opacity-50"
             >
-              Open FUTIAN
-            </Link>
+              {loadingContent ? "Syncing…" : "Refresh"}
+            </button>
             <button
               type="button"
               onClick={async () => {
                 await signOutFromSupabase();
                 setUser(null);
               }}
-              className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[12.5px] font-medium text-red-500 active:scale-95"
+              className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[12.5px] font-medium text-red-500 hover:bg-red-500/15 active:scale-95"
             >
               Log out
             </button>
           </div>
         </div>
 
-        <nav className="mx-auto mt-3 flex max-w-[1040px] items-center gap-2">
-          {(["library", "updates"] as const).map((t) => (
+        {/* 4 Navigation Pills */}
+        <nav className="no-scrollbar mx-auto mt-3 flex max-w-[1120px] items-center gap-1.5 overflow-x-auto pb-0.5">
+          {HUB_TABS.map((t) => (
             <button
-              key={t}
+              key={t.id}
               type="button"
-              onClick={() => setActiveTab(t)}
-              className={`cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium capitalize transition-all active:scale-95 ${
-                activeTab === t
+              onClick={() => setActiveTab(t.id)}
+              className={`shrink-0 cursor-pointer rounded-full px-4 py-2 text-[13px] font-medium transition-all active:scale-95 ${
+                activeTab === t.id
                   ? "bg-foreground text-background shadow-sm"
                   : "liquid-glass-chip text-foreground/75 hover:text-foreground"
               }`}
             >
-              {t === "library" ? "Library Uploads" : "Campus Updates"}
+              {t.label}
             </button>
           ))}
         </nav>
       </header>
 
+      {/* Portaled Toast */}
       {toast &&
         typeof document !== "undefined" &&
         createPortal(
@@ -869,14 +1476,20 @@ export default function ContributorHub() {
           document.body
         )}
 
-      <div className="mx-auto max-w-[1040px] px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6">
+        {/* 1. LIBRARY TAB */}
         {activeTab === "library" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <form
-              onSubmit={handleLibraryPublish}
+              onSubmit={handleUploadLibrary}
               className="liquid-glass-strong flex flex-col gap-3.5 rounded-[26px] p-5"
             >
-              <h2 className="text-[17px] font-bold">Upload to Library</h2>
+              <div>
+                <h2 className="text-[17px] font-bold">Upload to Library</h2>
+                <p className="text-[12.5px] text-foreground/55">
+                  Uploads publish live to Cloudflare R2 immediately.
+                </p>
+              </div>
               <input
                 type="text"
                 required
@@ -885,33 +1498,31 @@ export default function ContributorHub() {
                 placeholder="Material title"
                 className={inputClass}
               />
-
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-[12px] font-medium text-foreground/60">
+                  <span className="text-[12px] font-medium text-foreground/65">
                     Description (leave blank to auto-generate)
-                  </label>
+                  </span>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const effType: LibMaterialType =
+                        libType === "mixed"
+                          ? ((libFiles[0] ? detectAttachmentType(libFiles[0]) : "document") as LibMaterialType)
+                          : libType;
                       setLibDesc(
                         generateLibraryDescription({
                           title: libTitle.trim(),
-                          materialType:
-                            libType === "mixed"
-                              ? libFiles[0]
-                                ? detectAttachmentType(libFiles[0])
-                                : "document"
-                              : libType,
-                          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
+                          materialType: effType,
                           audience: libAudience,
                           schoolCodes: libSchools,
                           departmentCodes: libDepts,
                           levels: libLevels,
+                          files: libFiles.map((f) => ({ name: f.name, type: f.type })),
                         })
-                      )
-                    }
-                    className="liquid-glass-chip cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-foreground/80 active:scale-95"
+                      );
+                    }}
+                    className="liquid-glass-chip cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-foreground/80 hover:text-foreground active:scale-95"
                   >
                     Auto-generate
                   </button>
@@ -920,7 +1531,7 @@ export default function ContributorHub() {
                   rows={3}
                   value={libDesc}
                   onChange={(e) => setLibDesc(e.target.value)}
-                  placeholder="Optional — auto-generated automatically if left blank"
+                  placeholder="Short description — or leave blank to auto-generate"
                   className={inputClass}
                 />
               </div>
@@ -935,7 +1546,7 @@ export default function ContributorHub() {
                     setLibFiles([]);
                   }}
                   options={[
-                    { value: "mixed", label: "All Files" },
+                    { value: "mixed", label: "All Files (Mixed)" },
                     { value: "document", label: "Documents Only" },
                     { value: "image", label: "Images Only" },
                     { value: "video", label: "Videos Only" },
@@ -961,12 +1572,12 @@ export default function ContributorHub() {
                     label="Target Schools / Faculties"
                     placeholder="Select one or more schools (optional)"
                     values={libSchools}
-                    onChange={(nextSchools) => {
-                      setLibSchools(nextSchools);
-                      if (nextSchools.length > 0) {
+                    onChange={(next) => {
+                      setLibSchools(next);
+                      if (next.length > 0) {
                         const allowed = new Set(
-                          FUTIA_SCHOOLS.filter((s) => nextSchools.includes(s.code)).flatMap(
-                            (s) => s.departments.map((d) => d.code)
+                          FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                            s.departments.map((d) => d.code)
                           )
                         );
                         setLibDepts((prev) => prev.filter((c) => allowed.has(c)));
@@ -993,10 +1604,10 @@ export default function ContributorHub() {
 
               {libType === "text" ? (
                 <textarea
-                  rows={4}
+                  rows={5}
                   value={libTextContent}
                   onChange={(e) => setLibTextContent(e.target.value)}
-                  placeholder="Paste study note text here…"
+                  placeholder="Write or paste full text note here…"
                   className={inputClass}
                 />
               ) : (
@@ -1009,28 +1620,28 @@ export default function ContributorHub() {
                         <line x1="12" y1="3" x2="12" y2="15" />
                       </svg>
                     </span>
-                    <span className="text-[13.5px] font-semibold">
+                    <span className="text-[13.5px] font-semibold text-foreground">
                       {libFiles.length > 0
                         ? `Add more files (${libFiles.length} selected)`
                         : "Tap to choose one or more files"}
                     </span>
                     <span className="text-[11.5px] text-foreground/55">
                       {libType === "document"
-                        ? "Documents only (PDF, Word, Excel, PowerPoint, TXT, etc.)"
+                        ? "Documents only (PDF, DOC, DOCX, PPT, XLS, TXT)"
                         : libType === "image"
-                          ? "Images only (compressed ≤ 1 MB)"
+                          ? "Images only (auto-compressed ≤ 1 MB)"
                           : libType === "video"
                             ? "Videos only"
                             : libType === "audio"
                               ? "Audio only"
-                              : "Any files (documents, images, videos, audio)"}
+                              : "Select multiple files of any type at once"}
                     </span>
                     <input
                       type="file"
                       multiple
                       accept={
                         libType === "document"
-                          ? ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.rtf,.odt,.ods,.odp,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                          ? ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.rtf,.odt"
                           : libType === "image"
                             ? "image/*"
                             : libType === "video"
@@ -1040,14 +1651,13 @@ export default function ContributorHub() {
                                 : "*/*"
                       }
                       onChange={(e) => {
-                        const picked = Array.from(e.target.files ?? []);
-                        if (picked.length > 0) setLibFiles((prev) => [...prev, ...picked]);
+                        const chosen = Array.from(e.target.files ?? []);
+                        if (chosen.length > 0) setLibFiles((prev) => [...prev, ...chosen]);
                         e.target.value = "";
                       }}
                       className="hidden"
                     />
                   </label>
-
                   {libFiles.length > 0 && (
                     <div className="flex flex-col gap-1.5">
                       {libFiles.map((f, idx) => (
@@ -1055,20 +1665,16 @@ export default function ContributorHub() {
                           key={`${f.name}-${idx}`}
                           className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]"
                         >
-                          <span className="truncate font-medium">
+                          <span className="truncate font-medium text-foreground">
                             {f.name}{" "}
                             <span className="text-foreground/55">
-                              ({f.size >= 1024 * 1024
-                                ? `${(f.size / (1024 * 1024)).toFixed(2)} MB`
-                                : `${Math.max(1, Math.round(f.size / 1024))} KB`})
+                              ({Math.max(1, Math.round(f.size / 1024))} KB)
                             </span>
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
-                              setLibFiles((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500"
+                            onClick={() => setLibFiles((prev) => prev.filter((_, i) => i !== idx))}
+                            className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
                           >
                             Remove
                           </button>
@@ -1082,7 +1688,7 @@ export default function ContributorHub() {
               <button
                 type="submit"
                 disabled={libUploading}
-                className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
               >
                 {libUploading
                   ? libUploadProgress || "Publishing…"
@@ -1094,31 +1700,68 @@ export default function ContributorHub() {
 
             <div className="flex flex-col gap-2.5">
               <h2 className="px-1 text-[16px] font-bold">
-                My Library Uploads ({myLibrary.length})
+                My Library Uploads ({filteredMyLibrary.length})
               </h2>
-              {myLibrary.length === 0 ? (
+              {myLibrary.length > 0 && (
+                <input
+                  type="text"
+                  value={libSearch}
+                  onChange={(e) => setLibSearch(e.target.value)}
+                  placeholder="Search my uploads…"
+                  className={inputClass}
+                />
+              )}
+              {filteredMyLibrary.length === 0 ? (
                 <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
-                  You haven&apos;t uploaded any Library materials yet.
+                  {myLibrary.length === 0
+                    ? "You haven't uploaded any Library materials yet."
+                    : "No uploads match your search."}
                 </div>
               ) : (
-                myLibrary.map((item) => (
+                filteredMyLibrary.map((item) => (
                   <div
                     key={item.id}
                     className="liquid-glass flex items-center justify-between gap-3 rounded-[20px] px-4 py-3"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-[14.5px] font-semibold">{item.title}</p>
-                      <p className="text-[12px] capitalize text-foreground/55">
-                        {item.material_type} · {new Date(item.created_at).toLocaleDateString()}
-                      </p>
-                    </div>
                     <button
                       type="button"
-                      onClick={() => void handleDeleteMyLibrary(item.id)}
-                      className="shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                      onClick={() => openEditLibrary(item)}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      Remove
+                      <p className="truncate text-[14.5px] font-semibold text-foreground">
+                        {item.title}
+                      </p>
+                      <p className="truncate text-[12px] text-foreground/55">
+                        {item.material_type} ·{" "}
+                        {new Date(item.created_at).toLocaleDateString()}
+                      </p>
                     </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditLibrary(item)}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/85 active:scale-95"
+                      >
+                        Edit
+                      </button>
+                      {confirmDeleteLibId === item.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMyLibrary(item)}
+                          className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                        >
+                          Confirm?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLibId(item.id)}
+                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -1126,13 +1769,19 @@ export default function ContributorHub() {
           </div>
         )}
 
+        {/* 2. UPDATES TAB */}
         {activeTab === "updates" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <form
-              onSubmit={handleUpdatePublish}
+              onSubmit={handlePostUpdate}
               className="liquid-glass-strong flex flex-col gap-3.5 rounded-[26px] p-5"
             >
-              <h2 className="text-[17px] font-bold">Post Campus Update</h2>
+              <div>
+                <h2 className="text-[17px] font-bold">Post Campus Update</h2>
+                <p className="text-[12.5px] text-foreground/55">
+                  Announcements go live immediately for targeted students.
+                </p>
+              </div>
               <input
                 type="text"
                 required
@@ -1145,20 +1794,15 @@ export default function ContributorHub() {
                 rows={4}
                 value={updBody}
                 onChange={(e) => setUpdBody(e.target.value)}
-                placeholder="Update details (optional if attaching an image memo)"
+                placeholder="Update message (optional if uploading an image memo)"
                 className={inputClass}
               />
-
               <div className="grid grid-cols-2 gap-3">
                 <LiquidGlassSelect
                   label="Category"
                   placeholder="Category"
                   value={updCategory}
-                  onChange={(v) =>
-                    setUpdCategory(
-                      v as "general" | "academic" | "exams" | "memo" | "events"
-                    )
-                  }
+                  onChange={(v) => setUpdCategory(v as MyUpdateRow["category"])}
                   options={[
                     { value: "general", label: "General / Campus" },
                     { value: "academic", label: "Academic / Classes" },
@@ -1185,12 +1829,12 @@ export default function ContributorHub() {
                     label="Target Schools / Faculties"
                     placeholder="Select one or more schools (optional)"
                     values={updSchools}
-                    onChange={(nextSchools) => {
-                      setUpdSchools(nextSchools);
-                      if (nextSchools.length > 0) {
+                    onChange={(next) => {
+                      setUpdSchools(next);
+                      if (next.length > 0) {
                         const allowed = new Set(
-                          FUTIA_SCHOOLS.filter((s) => nextSchools.includes(s.code)).flatMap(
-                            (s) => s.departments.map((d) => d.code)
+                          FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                            s.departments.map((d) => d.code)
                           )
                         );
                         setUpdDepts((prev) => prev.filter((c) => allowed.has(c)));
@@ -1217,18 +1861,11 @@ export default function ContributorHub() {
 
               <div className="flex flex-col gap-2">
                 <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-5 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
-                  <span className="liquid-glass-chip flex h-10 w-10 items-center justify-center rounded-full text-foreground/80">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="3" y="3" width="18" height="18" rx="3" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <path d="m21 15-5-5L5 21" />
-                    </svg>
-                  </span>
-                  <span className="text-[13.5px] font-semibold">
+                  <span className="text-[13.5px] font-semibold text-foreground">
                     {updImageFile ? "Change memo image" : "Tap to attach image memo (optional)"}
                   </span>
                   <span className="text-[11.5px] text-foreground/55">
-                    Images only (compressed ≤ 1 MB)
+                    PNG, JPG, WebP — automatically compressed ≤ 1 MB
                   </span>
                   <input
                     type="file"
@@ -1239,13 +1876,13 @@ export default function ContributorHub() {
                 </label>
                 {updImageFile && (
                   <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
-                    <span className="truncate font-medium">
-                      {updImageFile.name} ({Math.max(1, Math.round(updImageFile.size / 1024))} KB)
+                    <span className="truncate font-medium text-foreground">
+                      {updImageFile.name}
                     </span>
                     <button
                       type="button"
                       onClick={() => setUpdImageFile(null)}
-                      className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500"
+                      className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
                     >
                       Remove
                     </button>
@@ -1253,10 +1890,62 @@ export default function ContributorHub() {
                 )}
               </div>
 
+              {/* Urgent Post-Welcome Pop-Up Alert Toggle + Duration */}
+              <div className="flex flex-col gap-2.5 rounded-[18px] border border-border-subtle bg-foreground/[0.03] p-3.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-[13px] font-medium text-foreground">
+                  <div>
+                    <span className="block font-semibold">Show as Urgent Pop-Up Alert</span>
+                    <span className="block text-[11.5px] font-normal text-foreground/55">
+                      Pops up right after welcome screen until duration expires
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={updIsUrgent}
+                    onChange={(e) => setUpdIsUrgent(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-foreground"
+                  />
+                </label>
+                {updIsUrgent && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11.5px] font-medium text-foreground/65">
+                        Pop-Up Duration
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={updDurationValue}
+                        onChange={(e) =>
+                          setUpdDurationValue(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[11.5px] font-medium text-foreground/65">Unit</label>
+                      <LiquidGlassSelect
+                        label="Duration Unit"
+                        placeholder="Unit"
+                        value={updDurationUnit}
+                        onChange={(v) => setUpdDurationUnit(v as PopupDurationUnit)}
+                        options={[
+                          { value: "minutes", label: "Minutes" },
+                          { value: "hours", label: "Hours" },
+                          { value: "days", label: "Days" },
+                          { value: "months", label: "Months" },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={updPosting}
-                className="w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                className="mt-1 w-full cursor-pointer rounded-full bg-foreground py-2.5 text-[14px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
               >
                 {updPosting ? "Publishing…" : "Publish Update"}
               </button>
@@ -1264,38 +1953,482 @@ export default function ContributorHub() {
 
             <div className="flex flex-col gap-2.5">
               <h2 className="px-1 text-[16px] font-bold">
-                My Published Updates ({myUpdates.length})
+                My Published Updates ({filteredMyUpdates.length})
               </h2>
-              {myUpdates.length === 0 ? (
+              {myUpdates.length > 0 && (
+                <input
+                  type="text"
+                  value={updSearch}
+                  onChange={(e) => setUpdSearch(e.target.value)}
+                  placeholder="Search my updates…"
+                  className={inputClass}
+                />
+              )}
+              {filteredMyUpdates.length === 0 ? (
                 <div className="liquid-glass rounded-[22px] px-5 py-10 text-center text-[13.5px] text-foreground/55">
-                  You haven&apos;t posted any updates yet.
+                  {myUpdates.length === 0
+                    ? "You haven't posted any updates yet."
+                    : "No updates match your search."}
                 </div>
               ) : (
-                myUpdates.map((u) => (
+                filteredMyUpdates.map((u) => (
                   <div
                     key={u.id}
                     className="liquid-glass flex items-center justify-between gap-3 rounded-[20px] px-4 py-3"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-[14.5px] font-semibold">{u.title}</p>
-                      <p className="text-[12px] capitalize text-foreground/55">
-                        {u.category} · {new Date(u.created_at).toLocaleDateString()}
-                      </p>
-                    </div>
                     <button
                       type="button"
-                      onClick={() => void handleDeleteMyUpdate(u.id)}
-                      className="shrink-0 cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                      onClick={() => openEditUpdate(u)}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      Remove
+                      <p className="flex items-center gap-1.5 truncate text-[14.5px] font-semibold text-foreground">
+                        <span className="truncate">{u.title}</span>
+                        {u.is_urgent && (
+                          <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">
+                            Urgent
+                          </span>
+                        )}
+                      </p>
+                      <p className="truncate text-[12px] text-foreground/55">
+                        {u.category} · {new Date(u.created_at).toLocaleDateString()}
+                      </p>
                     </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditUpdate(u)}
+                        className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium text-foreground/85 active:scale-95"
+                      >
+                        Edit
+                      </button>
+                      {confirmDeleteUpdId === u.id ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMyUpdate(u)}
+                          className="cursor-pointer rounded-full bg-red-600 px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                        >
+                          Confirm?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUpdId(u.id)}
+                          className="cursor-pointer rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[12px] font-medium text-red-500 active:scale-95"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
             </div>
           </div>
         )}
+
+        {/* 3. AI KNOWLEDGE TAB (Unified Composer, strictly own entries, 15/day cap) */}
+        {activeTab === "knowledge" && (
+          <div className="flex flex-col gap-3">
+            <div className="liquid-glass flex flex-wrap items-center justify-between gap-2 rounded-[20px] px-4 py-2.5 text-[12.5px] text-foreground/70">
+              <span>
+                Entries you save here train FUTIAN AI immediately. Only your own entries are shown below.
+              </span>
+              <span className="rounded-full bg-foreground/8 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-foreground/80">
+                15 AI generations / day
+              </span>
+            </div>
+            <AdminKnowledgePanel
+              adminUserId={user.id}
+              items={myKnowledge}
+              onItemsChange={setMyKnowledge}
+              onToast={showToast}
+            />
+          </div>
+        )}
+
+        {/* 4. PROFILE TAB */}
+        {activeTab === "profile" && (
+          <div className="mx-auto flex max-w-[640px] flex-col gap-5">
+            <div className="liquid-glass-strong flex flex-col gap-4 rounded-[26px] p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-[19px] font-bold">{getUserFullName(user)}</h2>
+                  <p className="text-[13px] text-foreground/60">{user.email}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="liquid-glass-chip rounded-full px-3 py-1 text-[12px] font-semibold">
+                    {categoryLabel}
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Approved
+                  </span>
+                </div>
+              </div>
+
+              {user.contributorNote && (
+                <p className="rounded-[14px] border border-border-subtle bg-foreground/[0.03] px-3.5 py-2 text-[13px] text-foreground/80">
+                  Role / Note: <strong>{user.contributorNote}</strong>
+                </p>
+              )}
+
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                  <p className="text-[20px] font-bold">{myLibrary.length}</p>
+                  <p className="text-[11.5px] text-foreground/55">Library</p>
+                </div>
+                <div className="rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                  <p className="text-[20px] font-bold">{myUpdates.length}</p>
+                  <p className="text-[11.5px] text-foreground/55">Updates</p>
+                </div>
+                <div className="rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                  <p className="text-[20px] font-bold">{myKnowledge.length}</p>
+                  <p className="text-[11.5px] text-foreground/55">AI Knowledge</p>
+                </div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleChangePassword}
+              className="liquid-glass-strong flex flex-col gap-3 rounded-[26px] p-5"
+            >
+              <h3 className="text-[16px] font-bold">Change Password</h3>
+              <PasswordInput
+                required
+                value={currPass}
+                onChange={(e) => setCurrPass(e.target.value)}
+                placeholder="Current password"
+                className={inputClass}
+              />
+              <PasswordInput
+                required
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="New password (min 6 chars)"
+                className={inputClass}
+              />
+              <PasswordInput
+                required
+                value={confPass}
+                onChange={(e) => setConfPass(e.target.value)}
+                placeholder="Confirm new password"
+                className={inputClass}
+              />
+              <button
+                type="submit"
+                disabled={savingPass}
+                className="self-start cursor-pointer rounded-full bg-foreground px-5 py-2 text-[13px] font-semibold text-background active:scale-95 disabled:opacity-50"
+              >
+                {savingPass ? "Updating…" : "Update Password"}
+              </button>
+            </form>
+
+            <div className="liquid-glass-strong flex items-center justify-between gap-3 rounded-[26px] p-5">
+              <span className="text-[14.5px] font-semibold">Appearance</span>
+              <div className="flex items-center gap-1.5">
+                {(["system", "light", "dark"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setThemeMode(m)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize active:scale-95 ${
+                      themeMode === m
+                        ? "bg-foreground text-background"
+                        : "liquid-glass-chip text-foreground/75"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* PORTALED LIBRARY EDIT MODAL */}
+      {editingLib &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setEditingLib(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+          >
+            <form
+              onSubmit={handleSaveLibraryEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex h-[86dvh] max-h-[680px] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+            >
+              <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border-subtle pb-3">
+                <div>
+                  <h3 className="text-[17px] font-bold">Edit Library Material</h3>
+                  <p className="text-[12px] text-foreground/55">
+                    {editingLib.material_type} · {new Date(editingLib.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingLib(null)}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-3.5 pb-1">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={editLibTitle}
+                      onChange={(e) => setEditLibTitle(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">Description</label>
+                    <textarea
+                      rows={3}
+                      value={editLibDesc}
+                      onChange={(e) => setEditLibDesc(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <LiquidGlassSelect
+                    label="Audience"
+                    placeholder="Audience"
+                    value={editLibAudience}
+                    onChange={(v) => setEditLibAudience(v as "everyone" | "targeted")}
+                    options={[
+                      { value: "everyone", label: "Everyone" },
+                      { value: "targeted", label: "Specific School/Dept" },
+                    ]}
+                  />
+                  {editLibAudience === "targeted" && (
+                    <div className="flex flex-col gap-2.5">
+                      <LiquidGlassMultiSelect
+                        label="Target Schools / Faculties"
+                        placeholder="Select schools (optional)"
+                        values={editLibSchools}
+                        onChange={(next) => {
+                          setEditLibSchools(next);
+                          if (next.length > 0) {
+                            const allowed = new Set(
+                              FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                                s.departments.map((d) => d.code)
+                              )
+                            );
+                            setEditLibDepts((prev) => prev.filter((c) => allowed.has(c)));
+                          }
+                        }}
+                        options={schoolOptions}
+                      />
+                      <LiquidGlassMultiSelect
+                        label="Target Departments"
+                        placeholder="Select departments (optional)"
+                        values={editLibDepts}
+                        onChange={setEditLibDepts}
+                        options={editLibDeptOptions}
+                      />
+                      <LiquidGlassMultiSelect
+                        label="Target Levels"
+                        placeholder="Select levels (optional)"
+                        values={editLibLevels}
+                        onChange={setEditLibLevels}
+                        options={levelOptions}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="mt-4 flex shrink-0 items-center gap-2 border-t border-border-subtle pt-3">
+                <button
+                  type="submit"
+                  disabled={savingLibEdit}
+                  className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                >
+                  {savingLibEdit ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* PORTALED UPDATE EDIT MODAL */}
+      {editingUpd &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setEditingUpd(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-[6px]"
+          >
+            <form
+              onSubmit={handleSaveUpdateEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="liquid-glass-strong edit-modal-enter flex h-[86dvh] max-h-[700px] w-full max-w-[540px] flex-col overflow-hidden rounded-[28px] p-5 text-foreground"
+            >
+              <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border-subtle pb-3">
+                <div>
+                  <h3 className="text-[17px] font-bold">Edit Update</h3>
+                  <p className="text-[12px] text-foreground/55">
+                    {new Date(editingUpd.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingUpd(null)}
+                  className="liquid-glass-chip cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="composer-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-3.5 pb-1">
+                  {editingUpd.image_url && (
+                    <div className="overflow-hidden rounded-[16px] border border-border-subtle bg-foreground/[0.04]">
+                      <img
+                        src={editingUpd.image_url}
+                        alt={editingUpd.title}
+                        className="max-h-[240px] w-full object-contain"
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={editUpdTitle}
+                      onChange={(e) => setEditUpdTitle(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[12px] font-medium text-foreground/65">Message</label>
+                    <textarea
+                      rows={4}
+                      value={editUpdBody}
+                      onChange={(e) => setEditUpdBody(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <LiquidGlassSelect
+                      label="Category"
+                      placeholder="Category"
+                      value={editUpdCategory}
+                      onChange={(v) => setEditUpdCategory(v as MyUpdateRow["category"])}
+                      options={[
+                        { value: "general", label: "General / Campus" },
+                        { value: "academic", label: "Academic / Classes" },
+                        { value: "exams", label: "Exams & Deadlines" },
+                        { value: "memo", label: "Internal Memo" },
+                        { value: "events", label: "Events" },
+                      ]}
+                    />
+                    <LiquidGlassSelect
+                      label="Audience"
+                      placeholder="Audience"
+                      value={editUpdAudience}
+                      onChange={(v) => setEditUpdAudience(v as "everyone" | "targeted")}
+                      options={[
+                        { value: "everyone", label: "Everyone" },
+                        { value: "targeted", label: "Specific School/Dept" },
+                      ]}
+                    />
+                  </div>
+                  {editUpdAudience === "targeted" && (
+                    <div className="flex flex-col gap-2.5">
+                      <LiquidGlassMultiSelect
+                        label="Target Schools / Faculties"
+                        placeholder="Select schools (optional)"
+                        values={editUpdSchools}
+                        onChange={(next) => {
+                          setEditUpdSchools(next);
+                          if (next.length > 0) {
+                            const allowed = new Set(
+                              FUTIA_SCHOOLS.filter((s) => next.includes(s.code)).flatMap((s) =>
+                                s.departments.map((d) => d.code)
+                              )
+                            );
+                            setEditUpdDepts((prev) => prev.filter((c) => allowed.has(c)));
+                          }
+                        }}
+                        options={schoolOptions}
+                      />
+                      <LiquidGlassMultiSelect
+                        label="Target Departments"
+                        placeholder="Select departments (optional)"
+                        values={editUpdDepts}
+                        onChange={setEditUpdDepts}
+                        options={editUpdDeptOptions}
+                      />
+                      <LiquidGlassMultiSelect
+                        label="Target Levels"
+                        placeholder="Select levels (optional)"
+                        values={editUpdLevels}
+                        onChange={setEditUpdLevels}
+                        options={levelOptions}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-2.5 rounded-[16px] border border-border-subtle bg-foreground/[0.03] p-3">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 text-[12.5px] font-semibold text-foreground">
+                      <span>Show as Urgent Pop-Up Alert</span>
+                      <input
+                        type="checkbox"
+                        checked={editUpdIsUrgent}
+                        onChange={(e) => setEditUpdIsUrgent(e.target.checked)}
+                        className="h-4 w-4 accent-foreground"
+                      />
+                    </label>
+                    {editUpdIsUrgent && (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          value={editUpdDurationValue}
+                          onChange={(e) =>
+                            setEditUpdDurationValue(Math.max(1, Number(e.target.value) || 1))
+                          }
+                          className={inputClass}
+                        />
+                        <LiquidGlassSelect
+                          label="Duration Unit"
+                          placeholder="Unit"
+                          value={editUpdDurationUnit}
+                          onChange={(v) => setEditUpdDurationUnit(v as PopupDurationUnit)}
+                          options={[
+                            { value: "minutes", label: "Minutes" },
+                            { value: "hours", label: "Hours" },
+                            { value: "days", label: "Days" },
+                            { value: "months", label: "Months" },
+                          ]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-4 flex shrink-0 items-center gap-2 border-t border-border-subtle pt-3">
+                <button
+                  type="submit"
+                  disabled={savingUpdEdit}
+                  className="flex-1 cursor-pointer rounded-full bg-foreground py-2.5 text-[13.5px] font-semibold text-background active:scale-[0.98] disabled:opacity-50"
+                >
+                  {savingUpdEdit ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </main>
   );
 }

@@ -118,6 +118,8 @@ export interface FutianUser {
   password: string;
   role?: "student" | "contributor" | "advertiser" | "admin";
   contributorStatus?: "pending" | "approved" | "rejected" | "suspended" | null;
+  contributorCategory?: "student" | "staff" | "others" | null;
+  contributorNote?: string | null;
   plan?: "free" | "premium";
   planExpiresAt?: string | null;
   customLimits?: UserCustomLimits | null;

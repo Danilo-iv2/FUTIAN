@@ -24,11 +24,17 @@ export async function POST(req: NextRequest) {
 
     const { data: prof } = await sb
       .from("profiles")
-      .select("role, suspended")
+      .select("role, contributor_status, suspended")
       .eq("id", userRes.user.id)
       .maybeSingle();
 
-    if (!prof || prof.role !== "admin" || prof.suspended) {
+    const allowed =
+      prof &&
+      !prof.suspended &&
+      (prof.role === "admin" ||
+        (prof.role === "contributor" && prof.contributor_status === "approved"));
+
+    if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
