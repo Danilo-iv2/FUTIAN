@@ -3925,13 +3925,15 @@ export default function FutianRoll() {
                 {activeTab === "chat" ? (
                   <>
                     <button
+                      key="guest-login-btn"
                       type="button"
                       onClick={() => handleOpenAuth("login")}
-                      className="liquid-glass-chip h-10 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium text-foreground/85 transition-all hover:text-foreground active:scale-95"
+                      className="liquid-glass-chip h-10 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium text-foreground/85 transition-transform hover:text-foreground active:scale-95"
                     >
                       Log in
                     </button>
                     <button
+                      key="guest-signup-btn"
                       type="button"
                       onClick={() => handleOpenAuth("signup")}
                       className="h-10 cursor-pointer whitespace-nowrap rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm transition-transform active:scale-95"
@@ -3941,6 +3943,7 @@ export default function FutianRoll() {
                   </>
                 ) : (
                   <button
+                    key="guest-signin-compact-btn"
                     type="button"
                     onClick={() => handleOpenAuth("login")}
                     className="h-10 cursor-pointer whitespace-nowrap rounded-full bg-foreground px-3.5 text-[12.5px] font-semibold text-background shadow-sm transition-transform active:scale-95"
