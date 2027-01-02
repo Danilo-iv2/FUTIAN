@@ -24,9 +24,12 @@ export interface LibraryItem {
   audience: "everyone" | "targeted";
   schoolCode?: string;
   schoolName?: string;
+  schoolCodes?: string[];
   departmentCode?: string;
   departmentName?: string;
+  departmentCodes?: string[];
   level?: number;
+  levels?: number[];
   uploadedBy: string;
   uploaderRole: "Admin" | "Contributor";
   fileUrl?: string;
@@ -112,9 +115,24 @@ function renderMaterialIcon(type: LibraryMaterialType) {
 function formatAudienceLabel(item: LibraryItem): string {
   if (item.audience === "everyone") return "Everyone";
   const parts: string[] = [];
-  if (item.schoolCode) parts.push(item.schoolCode);
-  if (item.departmentCode) parts.push(item.departmentCode);
-  if (item.level) parts.push(`${item.level}L`);
+  const schools = item.schoolCodes?.length
+    ? item.schoolCodes
+    : item.schoolCode
+      ? [item.schoolCode]
+      : [];
+  const depts = item.departmentCodes?.length
+    ? item.departmentCodes
+    : item.departmentCode
+      ? [item.departmentCode]
+      : [];
+  const lvls = item.levels?.length
+    ? item.levels
+    : item.level
+      ? [item.level]
+      : [];
+  if (schools.length > 0) parts.push(schools.join(", "));
+  if (depts.length > 0) parts.push(depts.join(", "));
+  if (lvls.length > 0) parts.push(lvls.map((l) => `${l}L`).join(", "));
   return parts.length > 0 ? parts.join(" · ") : "Targeted";
 }
 
@@ -217,31 +235,48 @@ export default function LibraryView({
     const q = query.trim().toLowerCase();
 
     const matches = items.filter((item) => {
+      const itemSchools = item.schoolCodes?.length
+        ? item.schoolCodes
+        : item.schoolCode
+          ? [item.schoolCode]
+          : [];
+      const itemDepts = item.departmentCodes?.length
+        ? item.departmentCodes
+        : item.departmentCode
+          ? [item.departmentCode]
+          : [];
+      const itemLevels = item.levels?.length
+        ? item.levels
+        : item.level
+          ? [item.level]
+          : [];
+
       // Quick-action "For You" scope matches materials for Everyone OR the signed-in student's school/dept/level
       if (scope === "for-you") {
         if (!currentUser) return false;
         if (item.audience === "targeted") {
-          if (item.schoolCode && item.schoolCode !== currentUser.schoolCode) {
+          if (itemSchools.length > 0 && !itemSchools.includes(currentUser.schoolCode)) {
+            return false;
+          }
+          if (itemDepts.length > 0 && !itemDepts.includes(currentUser.departmentCode)) {
             return false;
           }
           if (
-            item.departmentCode &&
-            item.departmentCode !== currentUser.departmentCode
+            itemLevels.length > 0 &&
+            currentUser.level &&
+            !itemLevels.includes(currentUser.level)
           ) {
-            return false;
-          }
-          if (item.level && currentUser.level && item.level !== currentUser.level) {
             return false;
           }
         }
       }
 
       if (filterType !== "all" && item.type !== filterType) return false;
-      if (filterSchool !== "all" && item.schoolCode !== filterSchool) return false;
-      if (filterDepartment !== "all" && item.departmentCode !== filterDepartment) {
+      if (filterSchool !== "all" && !itemSchools.includes(filterSchool)) return false;
+      if (filterDepartment !== "all" && !itemDepts.includes(filterDepartment)) {
         return false;
       }
-      if (filterLevel !== "all" && String(item.level ?? "") !== filterLevel) {
+      if (filterLevel !== "all" && !itemLevels.map(String).includes(filterLevel)) {
         return false;
       }
 

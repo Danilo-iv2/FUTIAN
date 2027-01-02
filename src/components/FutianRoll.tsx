@@ -736,9 +736,12 @@ export default function FutianRoll() {
               audience: (row.audience ?? "everyone") as LibraryItem["audience"],
               schoolCode: row.school_code ?? undefined,
               schoolName: row.school_name ?? undefined,
+              schoolCodes: Array.isArray(row.school_codes) ? row.school_codes : undefined,
               departmentCode: row.department_code ?? undefined,
               departmentName: row.department_name ?? undefined,
+              departmentCodes: Array.isArray(row.department_codes) ? row.department_codes : undefined,
               level: typeof row.level === "number" ? row.level : undefined,
+              levels: Array.isArray(row.levels) ? row.levels : undefined,
               uploadedBy: String(row.uploader_name ?? "FUTIAN"),
               uploaderRole: (row.uploader_role === "Contributor"
                 ? "Contributor"
@@ -761,8 +764,11 @@ export default function FutianRoll() {
               category: (row.category ?? "general") as UpdateItem["category"],
               audience: (row.audience ?? "everyone") as UpdateItem["audience"],
               schoolCode: row.school_code ?? undefined,
+              schoolCodes: Array.isArray(row.school_codes) ? row.school_codes : undefined,
               departmentCode: row.department_code ?? undefined,
+              departmentCodes: Array.isArray(row.department_codes) ? row.department_codes : undefined,
               level: typeof row.level === "number" ? row.level : undefined,
+              levels: Array.isArray(row.levels) ? row.levels : undefined,
               postedBy: String(row.poster_name ?? "FUTIAN"),
               posterRole: (row.poster_role === "Contributor"
                 ? "Contributor"

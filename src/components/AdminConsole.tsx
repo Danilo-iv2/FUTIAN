@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import LiquidGlassSelect from "@/components/LiquidGlassSelect";
+import LiquidGlassMultiSelect from "@/components/LiquidGlassMultiSelect";
 import PasswordInput from "@/components/PasswordInput";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import {
@@ -170,9 +171,9 @@ export default function AdminConsole() {
   const [libDesc, setLibDesc] = useState("");
   const [libType, setLibType] = useState<AdminLibraryRow["material_type"]>("document");
   const [libAudience, setLibAudience] = useState<"everyone" | "targeted">("everyone");
-  const [libSchool, setLibSchool] = useState("");
-  const [libDept, setLibDept] = useState("");
-  const [libLevel, setLibLevel] = useState("");
+  const [libSchools, setLibSchools] = useState<string[]>([]);
+  const [libDepts, setLibDepts] = useState<string[]>([]);
+  const [libLevels, setLibLevels] = useState<string[]>([]);
   const [libTextContent, setLibTextContent] = useState("");
   const [libFile, setLibFile] = useState<File | null>(null);
   const [libUploading, setLibUploading] = useState(false);
@@ -182,9 +183,9 @@ export default function AdminConsole() {
   const [updBody, setUpdBody] = useState("");
   const [updCategory, setUpdCategory] = useState<AdminUpdateRow["category"]>("general");
   const [updAudience, setUpdAudience] = useState<"everyone" | "targeted">("everyone");
-  const [updSchool, setUpdSchool] = useState("");
-  const [updDept, setUpdDept] = useState("");
-  const [updLevel, setUpdLevel] = useState("");
+  const [updSchools, setUpdSchools] = useState<string[]>([]);
+  const [updDepts, setUpdDepts] = useState<string[]>([]);
+  const [updLevels, setUpdLevels] = useState<string[]>([]);
   const [updImageFile, setUpdImageFile] = useState<File | null>(null);
   const [updPosting, setUpdPosting] = useState(false);
 
@@ -618,8 +619,13 @@ export default function AdminConsole() {
         fileSize = uploadFile.size;
       }
 
-      const schoolObj = FUTIA_SCHOOLS.find((s) => s.code === libSchool);
-      const deptObj = schoolObj?.departments.find((d) => d.code === libDept);
+      const primarySchool = FUTIA_SCHOOLS.find((s) => s.code === libSchools[0]);
+      const primaryDept = FUTIA_SCHOOLS.flatMap((s) => s.departments).find(
+        (d) => d.code === libDepts[0]
+      );
+      const parsedLibLevels = libLevels
+        .map((l) => Number(l))
+        .filter((n) => Number.isFinite(n));
 
       const { data, error } = await sb
         .from("library_items")
@@ -628,11 +634,14 @@ export default function AdminConsole() {
           description: libDesc.trim(),
           material_type: libType,
           audience: libAudience,
-          school_code: libAudience === "targeted" && libSchool ? libSchool : null,
-          school_name: libAudience === "targeted" && schoolObj ? schoolObj.name : null,
-          department_code: libAudience === "targeted" && libDept ? libDept : null,
-          department_name: libAudience === "targeted" && deptObj ? deptObj.name : null,
-          level: libAudience === "targeted" && libLevel ? Number(libLevel) : null,
+          school_code: libAudience === "targeted" && libSchools[0] ? libSchools[0] : null,
+          school_name: libAudience === "targeted" && primarySchool ? primarySchool.name : null,
+          department_code: libAudience === "targeted" && libDepts[0] ? libDepts[0] : null,
+          department_name: libAudience === "targeted" && primaryDept ? primaryDept.name : null,
+          level: libAudience === "targeted" && parsedLibLevels[0] ? parsedLibLevels[0] : null,
+          school_codes: libAudience === "targeted" && libSchools.length > 0 ? libSchools : null,
+          department_codes: libAudience === "targeted" && libDepts.length > 0 ? libDepts : null,
+          levels: libAudience === "targeted" && parsedLibLevels.length > 0 ? parsedLibLevels : null,
           file_url: fileUrl,
           file_name: fileName,
           file_size_bytes: fileSize,
@@ -654,6 +663,9 @@ export default function AdminConsole() {
       setLibDesc("");
       setLibTextContent("");
       setLibFile(null);
+      setLibSchools([]);
+      setLibDepts([]);
+      setLibLevels([]);
       showToast("Published to Library.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Upload failed.");
@@ -708,6 +720,10 @@ export default function AdminConsole() {
         imageUrl = pub.publicUrl;
       }
 
+      const parsedUpdLevels = updLevels
+        .map((l) => Number(l))
+        .filter((n) => Number.isFinite(n));
+
       const { data, error } = await sb
         .from("updates")
         .insert({
@@ -716,9 +732,12 @@ export default function AdminConsole() {
           image_url: imageUrl,
           category: updCategory,
           audience: updAudience,
-          school_code: updAudience === "targeted" && updSchool ? updSchool : null,
-          department_code: updAudience === "targeted" && updDept ? updDept : null,
-          level: updAudience === "targeted" && updLevel ? Number(updLevel) : null,
+          school_code: updAudience === "targeted" && updSchools[0] ? updSchools[0] : null,
+          department_code: updAudience === "targeted" && updDepts[0] ? updDepts[0] : null,
+          level: updAudience === "targeted" && parsedUpdLevels[0] ? parsedUpdLevels[0] : null,
+          school_codes: updAudience === "targeted" && updSchools.length > 0 ? updSchools : null,
+          department_codes: updAudience === "targeted" && updDepts.length > 0 ? updDepts : null,
+          levels: updAudience === "targeted" && parsedUpdLevels.length > 0 ? parsedUpdLevels : null,
           posted_by: adminUser.id,
           poster_name: "FUTIAN Admin",
           poster_role: "Admin",
@@ -735,6 +754,9 @@ export default function AdminConsole() {
       setUpdTitle("");
       setUpdBody("");
       setUpdImageFile(null);
+      setUpdSchools([]);
+      setUpdDepts([]);
+      setUpdLevels([]);
       showToast("Update published live.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to post update.");
@@ -915,13 +937,33 @@ export default function AdminConsole() {
     []
   );
   const libDeptOptions = useMemo(() => {
-    const s = FUTIA_SCHOOLS.find((x) => x.code === libSchool);
-    return (s?.departments ?? []).map((d) => ({ value: d.code, label: d.name, badge: d.code }));
-  }, [libSchool]);
+    const sourceSchools =
+      libSchools.length > 0
+        ? FUTIA_SCHOOLS.filter((s) => libSchools.includes(s.code))
+        : FUTIA_SCHOOLS;
+    return sourceSchools.flatMap((s) =>
+      s.departments.map((d) => ({
+        value: d.code,
+        label: d.name,
+        badge: d.code,
+        group: s.code,
+      }))
+    );
+  }, [libSchools]);
   const updDeptOptions = useMemo(() => {
-    const s = FUTIA_SCHOOLS.find((x) => x.code === updSchool);
-    return (s?.departments ?? []).map((d) => ({ value: d.code, label: d.name, badge: d.code }));
-  }, [updSchool]);
+    const sourceSchools =
+      updSchools.length > 0
+        ? FUTIA_SCHOOLS.filter((s) => updSchools.includes(s.code))
+        : FUTIA_SCHOOLS;
+    return sourceSchools.flatMap((s) =>
+      s.departments.map((d) => ({
+        value: d.code,
+        label: d.name,
+        badge: d.code,
+        group: s.code,
+      }))
+    );
+  }, [updSchools]);
   const levelOptions = useMemo(
     () => STUDENT_LEVELS.map((l) => ({ value: String(l), label: `${l} Level` })),
     []
@@ -1489,30 +1531,36 @@ export default function AdminConsole() {
               </div>
 
               {libAudience === "targeted" && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <LiquidGlassSelect
-                    label="School"
-                    placeholder="School"
-                    value={libSchool}
-                    onChange={(v) => {
-                      setLibSchool(v);
-                      setLibDept("");
+                <div className="flex flex-col gap-2.5">
+                  <LiquidGlassMultiSelect
+                    label="Target Schools / Faculties"
+                    placeholder="Select one or more schools (optional)"
+                    values={libSchools}
+                    onChange={(nextSchools) => {
+                      setLibSchools(nextSchools);
+                      if (nextSchools.length > 0) {
+                        const allowed = new Set(
+                          FUTIA_SCHOOLS.filter((s) => nextSchools.includes(s.code)).flatMap(
+                            (s) => s.departments.map((d) => d.code)
+                          )
+                        );
+                        setLibDepts((prev) => prev.filter((c) => allowed.has(c)));
+                      }
                     }}
                     options={schoolOptions}
                   />
-                  <LiquidGlassSelect
-                    label="Department"
-                    placeholder="Department"
-                    value={libDept}
-                    onChange={setLibDept}
+                  <LiquidGlassMultiSelect
+                    label="Target Departments"
+                    placeholder="Select one or more departments (optional)"
+                    values={libDepts}
+                    onChange={setLibDepts}
                     options={libDeptOptions}
-                    disabled={!libSchool}
                   />
-                  <LiquidGlassSelect
-                    label="Level"
-                    placeholder="Level"
-                    value={libLevel}
-                    onChange={setLibLevel}
+                  <LiquidGlassMultiSelect
+                    label="Target Levels"
+                    placeholder="Select one or more levels (optional)"
+                    values={libLevels}
+                    onChange={setLibLevels}
                     options={levelOptions}
                   />
                 </div>
@@ -1527,11 +1575,62 @@ export default function AdminConsole() {
                   className={inputClass}
                 />
               ) : (
-                <input
-                  type="file"
-                  onChange={(e) => setLibFile(e.target.files?.[0] ?? null)}
-                  className="text-[13px] text-foreground/75"
-                />
+                <div className="flex flex-col gap-2">
+                  <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-5 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
+                    <span className="liquid-glass-chip flex h-10 w-10 items-center justify-center rounded-full text-foreground/80">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                    </span>
+                    <span className="text-[13.5px] font-semibold text-foreground">
+                      {libFile ? "Change file" : "Tap to choose file to upload"}
+                    </span>
+                    <span className="text-[11.5px] text-foreground/55">
+                      {libType === "image"
+                        ? "Images (auto-compressed ≤ 100 KB)"
+                        : libType === "video"
+                          ? "Video files (MP4, MOV, WebM)"
+                          : libType === "audio"
+                            ? "Audio files (MP3, WAV, M4A)"
+                            : "PDF, DOCX, PPTX, XLSX, or any document"}
+                    </span>
+                    <input
+                      type="file"
+                      accept={
+                        libType === "image"
+                          ? "image/*"
+                          : libType === "video"
+                            ? "video/*"
+                            : libType === "audio"
+                              ? "audio/*"
+                              : ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,application/pdf"
+                      }
+                      onChange={(e) => setLibFile(e.target.files?.[0] ?? null)}
+                      className="sr-only"
+                    />
+                  </label>
+                  {libFile && (
+                    <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
+                      <span className="truncate font-medium text-foreground">
+                        {libFile.name}{" "}
+                        <span className="text-foreground/55">
+                          ({libFile.size >= 1024 * 1024
+                            ? `${(libFile.size / (1024 * 1024)).toFixed(2)} MB`
+                            : `${Math.max(1, Math.round(libFile.size / 1024))} KB`})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLibFile(null)}
+                        className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
               <button
@@ -1627,45 +1726,80 @@ export default function AdminConsole() {
               </div>
 
               {updAudience === "targeted" && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  <LiquidGlassSelect
-                    label="School"
-                    placeholder="School"
-                    value={updSchool}
-                    onChange={(v) => {
-                      setUpdSchool(v);
-                      setUpdDept("");
+                <div className="flex flex-col gap-2.5">
+                  <LiquidGlassMultiSelect
+                    label="Target Schools / Faculties"
+                    placeholder="Select one or more schools (optional)"
+                    values={updSchools}
+                    onChange={(nextSchools) => {
+                      setUpdSchools(nextSchools);
+                      if (nextSchools.length > 0) {
+                        const allowed = new Set(
+                          FUTIA_SCHOOLS.filter((s) => nextSchools.includes(s.code)).flatMap(
+                            (s) => s.departments.map((d) => d.code)
+                          )
+                        );
+                        setUpdDepts((prev) => prev.filter((c) => allowed.has(c)));
+                      }
                     }}
                     options={schoolOptions}
                   />
-                  <LiquidGlassSelect
-                    label="Department"
-                    placeholder="Department"
-                    value={updDept}
-                    onChange={setUpdDept}
+                  <LiquidGlassMultiSelect
+                    label="Target Departments"
+                    placeholder="Select one or more departments (optional)"
+                    values={updDepts}
+                    onChange={setUpdDepts}
                     options={updDeptOptions}
-                    disabled={!updSchool}
                   />
-                  <LiquidGlassSelect
-                    label="Level"
-                    placeholder="Level"
-                    value={updLevel}
-                    onChange={setUpdLevel}
+                  <LiquidGlassMultiSelect
+                    label="Target Levels"
+                    placeholder="Select one or more levels (optional)"
+                    values={updLevels}
+                    onChange={setUpdLevels}
                     options={levelOptions}
                   />
                 </div>
               )}
 
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-foreground/60">
-                  Optional Image Memo (auto-compressed ≤ 100 KB)
+              <div className="flex flex-col gap-2">
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-foreground/25 bg-foreground/[0.03] px-4 py-5 text-center transition-colors hover:border-foreground/45 hover:bg-foreground/[0.06]">
+                  <span className="liquid-glass-chip flex h-10 w-10 items-center justify-center rounded-full text-foreground/80">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18" rx="3" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <path d="m21 15-5-5L5 21" />
+                    </svg>
+                  </span>
+                  <span className="text-[13.5px] font-semibold text-foreground">
+                    {updImageFile ? "Change memo image" : "Tap to attach image memo (optional)"}
+                  </span>
+                  <span className="text-[11.5px] text-foreground/55">
+                    PNG, JPG, WebP — automatically compressed ≤ 100 KB
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setUpdImageFile(e.target.files?.[0] ?? null)}
+                    className="sr-only"
+                  />
                 </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setUpdImageFile(e.target.files?.[0] ?? null)}
-                  className="text-[13px] text-foreground/75"
-                />
+                {updImageFile && (
+                  <div className="flex items-center justify-between gap-2 rounded-[14px] border border-border-subtle bg-foreground/[0.04] px-3.5 py-2 text-[12.5px]">
+                    <span className="truncate font-medium text-foreground">
+                      {updImageFile.name}{" "}
+                      <span className="text-foreground/55">
+                        ({Math.max(1, Math.round(updImageFile.size / 1024))} KB)
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setUpdImageFile(null)}
+                      className="shrink-0 cursor-pointer text-[12px] font-semibold text-red-500 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button
