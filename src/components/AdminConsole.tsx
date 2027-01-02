@@ -295,7 +295,21 @@ export default function AdminConsole() {
   const [newAdPlacement, setNewAdPlacement] = useState<"sidebar" | "welcome-modal">("sidebar");
   const [newAdDurationDays, setNewAdDurationDays] = useState(30);
   const [newAdImageFile, setNewAdImageFile] = useState<File | null>(null);
+  const [newAdImagePreviewUrl, setNewAdImagePreviewUrl] = useState<string | null>(null);
   const [creatingAd, setCreatingAd] = useState(false);
+
+  // Live object URL preview for attached Ad banner image
+  useEffect(() => {
+    if (!newAdImageFile) {
+      setNewAdImagePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(newAdImageFile);
+    setNewAdImagePreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [newAdImageFile]);
 
   // Search, inline delete confirm & edit modals for Library, Updates, Codes
   const [libSearch, setLibSearch] = useState("");
@@ -4427,6 +4441,89 @@ export default function AdminConsole() {
                         >
                           Remove
                         </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Real-Time Live Ad Preview */}
+                  <div className="flex flex-col gap-2 rounded-[20px] border border-border-subtle bg-foreground/[0.03] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-foreground/60">
+                        Live Preview ({newAdPlacement === "sidebar" ? "Sidebar Card" : "Post-Welcome Modal"})
+                      </span>
+                      <span className="text-[11px] text-foreground/50">
+                        Updates as you type
+                      </span>
+                    </div>
+
+                    {newAdPlacement === "sidebar" ? (
+                      <div className="mx-auto w-full max-w-[260px] rounded-[20px] border border-border-subtle bg-background/85 p-3 shadow-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-block rounded-full bg-foreground/8 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-foreground/55">
+                            Sponsored
+                          </span>
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground/[0.07] text-[11px] text-foreground/65">
+                            ✕
+                          </span>
+                        </div>
+                        {newAdImagePreviewUrl && (
+                          <img
+                            src={newAdImagePreviewUrl}
+                            alt="Ad preview"
+                            className="mt-2 h-24 w-full rounded-[12px] object-cover"
+                          />
+                        )}
+                        <p className="mt-2 text-[13px] font-semibold leading-snug text-foreground">
+                          {newAdTitle.trim() || "Your ad headline appears here"}
+                        </p>
+                        {(newAdBody.trim() || !newAdTitle.trim()) && (
+                          <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-foreground/65">
+                            {newAdBody.trim() ||
+                              "Short description text shows cleanly in two lines inside the sidebar menu."}
+                          </p>
+                        )}
+                        {(newAdCtaUrl.trim() || newAdCtaLabel.trim()) && (
+                          <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[11.5px] font-semibold text-background">
+                            {newAdCtaLabel.trim() || "Learn more"}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mx-auto w-full max-w-[360px] rounded-[24px] border border-border-subtle bg-background/90 p-4 shadow-md">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-foreground/8 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-foreground/60">
+                            Sponsored{newAdSponsor.trim() ? ` · ${newAdSponsor.trim()}` : ""}
+                          </span>
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground/[0.07] text-[12px] text-foreground/65">
+                            ✕
+                          </span>
+                        </div>
+                        {newAdImagePreviewUrl && (
+                          <div className="mt-2.5 overflow-hidden rounded-[16px] border border-border-subtle">
+                            <img
+                              src={newAdImagePreviewUrl}
+                              alt="Ad preview"
+                              className="max-h-[190px] w-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <h4 className="mt-3 text-[16.5px] font-bold tracking-tight text-foreground">
+                          {newAdTitle.trim() || "Your ad headline appears here"}
+                        </h4>
+                        <p className="mt-1 text-[13px] leading-relaxed text-foreground/70">
+                          {newAdBody.trim() ||
+                            "Your ad message will appear here right after the FUTIAN welcome screen."}
+                        </p>
+                        <div className="mt-3.5 flex flex-col gap-1.5">
+                          {(newAdCtaUrl.trim() || newAdCtaLabel.trim()) && (
+                            <span className="flex w-full items-center justify-center rounded-full bg-foreground py-2 text-[13px] font-semibold text-background">
+                              {newAdCtaLabel.trim() || "Open"}
+                            </span>
+                          )}
+                          <span className="flex w-full items-center justify-center rounded-full border border-border-subtle bg-foreground/[0.05] py-2 text-[13px] font-medium text-foreground/80">
+                            Close
+                          </span>
+                        </div>
                       </div>
                     )}
                   </div>
