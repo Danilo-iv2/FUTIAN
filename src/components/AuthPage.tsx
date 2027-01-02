@@ -1339,7 +1339,7 @@ export default function AuthPage({
                         setError(null);
                         setVerifyDocFile(e.target.files?.[0] ?? null);
                       }}
-                      className="sr-only"
+                      className="hidden"
                     />
                   </label>
 

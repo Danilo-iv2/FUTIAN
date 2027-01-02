@@ -1044,7 +1044,7 @@ export default function ContributorHub() {
                         if (picked.length > 0) setLibFiles((prev) => [...prev, ...picked]);
                         e.target.value = "";
                       }}
-                      className="sr-only"
+                      className="hidden"
                     />
                   </label>
 
@@ -1234,7 +1234,7 @@ export default function ContributorHub() {
                     type="file"
                     accept="image/*"
                     onChange={(e) => setUpdImageFile(e.target.files?.[0] ?? null)}
-                    className="sr-only"
+                    className="hidden"
                   />
                 </label>
                 {updImageFile && (

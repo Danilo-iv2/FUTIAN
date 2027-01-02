@@ -389,7 +389,7 @@ export default function AdminKnowledgePanel({
                   }
                   e.target.value = "";
                 }}
-                className="sr-only"
+                className="hidden"
               />
             </label>
 
@@ -603,7 +603,7 @@ export default function AdminKnowledgePanel({
                             }
                             e.target.value = "";
                           }}
-                          className="sr-only"
+                          className="hidden"
                         />
                       </label>
                       <button

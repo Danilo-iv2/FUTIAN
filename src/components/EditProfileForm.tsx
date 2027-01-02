@@ -494,7 +494,7 @@ export default function EditProfileForm({
               type="file"
               accept="image/*,.pdf,application/pdf"
               onChange={(e) => setVerifyDocFile(e.target.files?.[0] ?? null)}
-              className="sr-only"
+              className="hidden"
             />
           </label>
         </div>

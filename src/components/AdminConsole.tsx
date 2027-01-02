@@ -2750,7 +2750,7 @@ export default function AdminConsole() {
                         }
                         e.target.value = "";
                       }}
-                      className="sr-only"
+                      className="hidden"
                     />
                   </label>
                   {libFiles.length > 0 && (
@@ -2977,7 +2977,7 @@ export default function AdminConsole() {
                     type="file"
                     accept="image/*"
                     onChange={(e) => setUpdImageFile(e.target.files?.[0] ?? null)}
-                    className="sr-only"
+                    className="hidden"
                   />
                 </label>
                 {updImageFile && (
@@ -4427,7 +4427,7 @@ export default function AdminConsole() {
                         type="file"
                         accept="image/*"
                         onChange={(e) => setNewAdImageFile(e.target.files?.[0] ?? null)}
-                        className="sr-only"
+                        className="hidden"
                       />
                     </label>
                     {newAdImageFile && (
